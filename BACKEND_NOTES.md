@@ -1,6 +1,11 @@
 # AI Career Copilot | Backend study notes
 
-**Current state** - Phase 1.1 supports encrypted requests on both sides. The existing local server and frontend still use legacy JSON until activation. Phase 2 is pending.
+**Current state** - Phase 1.1 is active locally. Vite on 5173 encrypts signup and login. Port 3000 requires encrypted submissions. Phase 2 is pending.
+
+Restart this backend with `npm run start:local` or `node --watch src/index.js --local`.
+The ordinary dev script loads a different database configuration. The local
+key and mode live in the ignored backend `.env.local`. Keep the private key
+out of frontend settings and Git.
 
 ## How login works in one minute
 
@@ -82,7 +87,7 @@ same response fields as signup.
 | --- | --- |
 | Local development | The backend serves HTTP. The local launcher binds to 127.0.0.1. The browser can show the submitted fields in DevTools. |
 | Production transport | The frontend checks for HTTPS on the page and API before submitting credentials in production. The deployment must provide TLS. Production TLS was not tested here. |
-| Optional request encryption | The inspected frontend setting is `VITE_AUTH_ENCRYPTION_ENABLED=false`. Backend encryption defaults to disabled. Both sides must be configured to use it. |
+| Request encryption | Local `VITE_AUTH_ENCRYPTION_ENABLED=true` and `AUTH_ENCRYPTION_MODE=required`. Network payloads show only the four envelope fields. The browser still handles input before encryption. |
 | Database | Passwords are hashed. This code does not encrypt the email or profile fields. |
 
 **Why DevTools can show a password over HTTPS** — The browser creates the
@@ -238,7 +243,15 @@ and [TLS](https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Securit
 - Verified the frontend encryption function in Node against temporary Express
   listeners and real local PostgreSQL. Unicode signup, duplicate account,
   wrong password, concurrent replay, JWT and both enabled modes passed.
-- Pending browser activation, deployed TLS and hosted migration. No AI changes.
+- Deployed TLS and hosted migration remain pending. No AI changes.
+
+### Phase 1.1 local activation - 2026-12-24
+
+Headless Edge submitted the actual React forms in optional and required modes.
+Both runs showed only the four envelope fields, signup 201, login 200 and
+authenticated /me 200 after reload. A direct legacy login returned 400 in
+required mode. Two synthetic users remain in local PostgreSQL. These checks
+cover local HTTP and application encryption only.
 
 ### Template for each future phase
 
