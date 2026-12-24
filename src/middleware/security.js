@@ -50,6 +50,9 @@ function corsOptions(raw = '') {
 }
 function errorHandler(err, _req, res, next) {
   if (res.headersSent) return next(err);
+  if (err.type === 'entity.parse.failed' && /^\/api\/auth\/(login|signup)\/?$/i.test(_req.path)) {
+    return res.status(400).json({ error: 'Invalid authentication request' });
+  }
   if (err.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: 'Maximum file size is 10 MB' });
   if (typeof err.code === 'string' && err.code.startsWith('LIMIT_')) return res.status(400).json({ error: 'Invalid upload' });
   if (err.code === 'P2002') return res.status(409).json({ error: 'Record already exists' });

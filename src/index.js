@@ -12,18 +12,29 @@ const express = require('express');
 const cors = require('cors');
 const { rateLimit, securityHeaders, corsOptions, errorHandler } = require('./middleware/security');
 
-function createApp() {
+function createApp({ encryption = require('./lib/authEnvelope').authEnvelope() } = {}) {
   const app = express();
   app.disable('x-powered-by');
   app.use(securityHeaders);
+  if (process.env.NODE_ENV === 'production') {
+    // Only trust the actual TLS terminator, never arbitrary forwarded headers.
+    if (process.env.TRUSTED_PROXY_IP) {
+      if (!require('node:net').isIP(process.env.TRUSTED_PROXY_IP)) throw new Error('Invalid proxy IP');
+      app.set('trust proxy', process.env.TRUSTED_PROXY_IP);
+    }
+    app.use('/api/auth', (req, res, next) => req.secure ? next() :
+      res.status(403).json({ error: 'HTTPS required' }));
+  }
   app.use(cors(corsOptions(process.env.CORS_ORIGINS)));
-  app.use(express.json({ limit: '256kb' }));
   app.use('/api', rateLimit({ max: 300, windowMs: 60000 }));
   const authLimit = rateLimit({ max: 15, windowMs: 15 * 60 * 1000 });
-  app.post('/api/auth/login', authLimit);
-  app.post('/api/auth/signup', authLimit);
+  const authJson = express.json({ limit: '24kb', inflate: false });
+  app.get('/api/auth/public-key', encryption.publicKey);
+  app.post('/api/auth/login', authLimit, authJson, encryption.credentials(['email', 'password']));
+  app.post('/api/auth/signup', authLimit, authJson, encryption.credentials(['name', 'email', 'password']));
   // Never expose uploads as a public static directory.
   app.use('/api/auth', require('./routes/auth'));
+  app.use(express.json({ limit: '256kb' }));
   app.use('/api', require('./routes/profile'));
   app.use('/api', require('./routes/resume'));
   app.use('/api', require('./routes/roadmap'));

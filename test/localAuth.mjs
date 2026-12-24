@@ -1,0 +1,55 @@
+// Explicit local smoke test. Creates one synthetic user and retains it.
+import assert from 'node:assert/strict';
+import { generateKeyPairSync, randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { encryptAuth } from '../../career_copilot_frontend/src/api/authEncryption.js';
+import { authEnvelope } from '../src/lib/authEnvelope.js';
+
+const db = new URL(process.env.DATABASE_URL);
+assert.equal(db.hostname, '127.0.0.1');
+assert.equal(db.search, '');
+process.env.JWT_SECRET = randomUUID();
+const { createApp } = await import('../src/index.js');
+const { default: prisma } = await import('../src/lib/prisma.js');
+const config = {
+  AUTH_KEY_ID: 'smoke',
+  AUTH_PRIVATE_KEY: generateKeyPairSync('rsa', { modulusLength: 3072 }).privateKey.export({type:'pkcs8', format:'pem'}),
+};
+const account = { email: randomUUID() + '@example.invalid', password: randomUUID() + '\u00e9' };
+const signup = { ...account, name: '\u0c24\u0c47\u0c1c\u0c38\u0c4d' };
+async function run(mode) {
+  const encryption = authEnvelope({ ...config, AUTH_ENCRYPTION_MODE: mode });
+  const server = createApp({ encryption }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    const base = 'http://127.0.0.1:' + server.address().port + '/api/auth/';
+    const key = await (await fetch(base + 'public-key')).json();
+    const post = (path, body) => fetch(base + path, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    if (mode === 'optional') {
+      const created = await post('signup', await encryptAuth(signup, key));
+      assert.equal(created.status, 201);
+      assert.equal((await created.json()).user.name, signup.name);
+      assert.equal((await post('signup', await encryptAuth(signup, key))).status, 409);
+      assert.equal((await post('login', await encryptAuth({ ...account, password: randomUUID() }, key))).status, 401);
+    }
+    assert.equal((await post('login', account)).status, mode === 'optional' ? 200 : 400);
+    const body = await encryptAuth(account, key);
+    const responses = await Promise.all([post('login', body), post('login', body)]);
+    assert.deepEqual(responses.map(r => r.status).sort(), [200, 400]);
+    const { token } = await responses.find(r => r.ok).json();
+    const me = await fetch(base + 'me', { headers: { Authorization: 'Bearer ' + token } });
+    assert.equal(me.status, 200);
+    assert.equal((await me.json()).email, account.email);
+    console.log(mode, 'passed including concurrent replay and JWT');
+  } finally {
+    server.close();
+  }
+}
+try {
+  await run('optional');
+  await run('required');
+} finally {
+  await prisma.$disconnect();
+}

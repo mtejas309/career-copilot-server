@@ -1,13 +1,11 @@
 # AI Career Copilot | Backend study notes
 
-**Baseline** — Backend Phase 1, revision `fc1db13`. The frontend has optional
-request encryption. The backend currently accepts ordinary JSON credentials.
-Phase 1.1 integration and Phase 2 are pending.
+**Current state** - Phase 1.1 supports encrypted requests on both sides. The existing local server and frontend still use legacy JSON until activation. Phase 2 is pending.
 
 ## How login works in one minute
 
 1. React collects the email and password. Axios sends them to `POST /api/auth/login`.
-2. Express validates the fields. Prisma looks up the user by trimmed email in PostgreSQL.
+2. Express checks the rollout mode, decrypts and reserves a request ID for encrypted submissions, then validates the fields. Prisma looks up the user by trimmed email in PostgreSQL.
 3. The server calls `bcrypt.compare` to check the password against the stored salted hash.
 4. On success, the server returns a signed JWT and a limited user object.
 5. React saves the token under `token` in browser local storage. Axios sends it with later API requests.
@@ -84,7 +82,7 @@ same response fields as signup.
 | --- | --- |
 | Local development | The backend serves HTTP. The local launcher binds to 127.0.0.1. The browser can show the submitted fields in DevTools. |
 | Production transport | The frontend checks for HTTPS on the page and API before submitting credentials in production. The deployment must provide TLS. Production TLS was not tested here. |
-| Optional request encryption | The inspected frontend setting is `VITE_AUTH_ENCRYPTION_ENABLED=false`. The backend has no public-key endpoint or decryption handler. |
+| Optional request encryption | The inspected frontend setting is `VITE_AUTH_ENCRYPTION_ENABLED=false`. Backend encryption defaults to disabled. Both sides must be configured to use it. |
 | Database | Passwords are hashed. This code does not encrypt the email or profile fields. |
 
 **Why DevTools can show a password over HTTPS** — The browser creates the
@@ -92,7 +90,7 @@ request before TLS protects it on the network. Someone looking at the user's
 browser can inspect the request. Other users do not receive it simply because
 they use the same application. Avoid sharing screenshots with credentials.
 
-### Frontend Phase 1.1 code, awaiting backend support
+### Phase 1.1 request encryption
 
 In the sibling frontend repository, read `src/api/auth.js` and
 `src/api/authEncryption.js`. When enabled, the client first asks for
@@ -101,10 +99,54 @@ IV, encrypts the fields with a timestamp and request ID, and wraps the AES
 key with RSA-OAEP using SHA-256. The outgoing fields are `keyId`,
 `encryptedKey`, `iv` and `encryptedData`.
 
-**Keep the flag off with this backend.** The key request would fail and the
-frontend would stop submission. Server decryption and replay checks are
-pending. A request ID alone cannot prevent reuse. Even after integration,
-HTTPS and bcrypt will still serve their separate purposes.
+On the server, [authEnvelope.js](src/lib/authEnvelope.js) selects a configured
+private key by ID. RSA-OAEP with SHA-256 unwraps the one-time AES key. AES-GCM
+checks a 16-byte tag before the server parses the UTF-8 JSON. The server checks
+the route's fields, UUID v4 and timestamp (within 120 seconds either way).
+It reserves the ID in PostgreSQL, strips the metadata and passes the credentials
+to the same bcrypt handler. A new submission needs a new ID and fresh encryption.
+Responses and token storage are unchanged. HTTPS is still necessary.
+
+### Activation and rollback
+
+1. Apply [the additive migration](prisma/migrations/20261224000000_auth_request_ids/migration.sql)
+   on the intended database before enabling encryption. Check the target first.
+   For this loopback setup use `node --env-file=.env.local node_modules/prisma/build/index.js migrate status`
+   and replace `status` with `deploy` only after confirming the target and pending migrations.
+2. Inject `AUTH_KEY_ID` and a multiline PEM `AUTH_PRIVATE_KEY` through protected
+   server configuration. Use a dedicated 3072-bit RSA key (minimum 2048).
+   Never put private keys in Vite, source files or command history.
+   Set `AUTH_ENCRYPTION_MODE` to `optional` and restart the backend. Invalid
+   enabled key configuration stops startup. Disabled mode accepts exact legacy
+   fields only and returns 503 for the public key.
+3. Verify GET /api/auth/public-key returns 200, no-store and only keyId,
+   algorithm and publicKey. In optional mode both exact formats work.
+   Mixed bodies and invalid encrypted requests return 400. The auth JSON
+   limit is 24 KB. The encrypted plaintext limit is 8192 bytes.
+4. Coordinate setting `VITE_AUTH_ENCRYPTION_ENABLED` to true and restart Vite
+   or rebuild. Verify signup 201, login 200, the four envelope fields in
+   DevTools and authenticated /me 200. After all clients migrate, switch to
+   `required` and confirm a legacy login returns 400.
+5. For rollback, explicitly change required to optional first, then revert
+   the client flag and restart clients before disabling the server feature.
+   No automatic fallback occurs. Keep the migration in place.
+
+**Key rotation** - Publish the new current key and configure the old one with
+`AUTH_PREVIOUS_KEY_ID`, `AUTH_PREVIOUS_PRIVATE_KEY` and `AUTH_PREVIOUS_UNTIL_MS`
+(an absolute Unix millisecond cutoff no more than five minutes ahead at startup).
+Remove retired secrets after the cutoff. Keep keys and clocks consistent across instances.
+
+**Replay storage** - All servers, key versions and both endpoints share the
+UUID primary key in auth_request_ids. An atomic insert permits one winner.
+A failed password also consumes its request ID. Storage failures return 503.
+Each valid envelope cleans up at most 100 IDs older than 301 seconds.
+Idle systems retain expired IDs until more requests arrive. No credentials
+are saved in this table.
+
+**Production** - Terminate TLS at a trusted reverse proxy and enforce HTTPS
+for the whole site there. Set `TRUSTED_PROXY_IP` to its exact IP, restrict
+direct access and overwrite forwarded headers. Production auth routes reject
+insecure requests. Configure `CORS_ORIGINS` for the deployed frontend.
 
 ## 4. Where the token lives and how it expires
 
@@ -142,8 +184,8 @@ on the first save and updates it on subsequent saves.
 
 | Concept | Application example | Read the code |
 | --- | --- | --- |
-| Relational modeling | A user has at most one profile and can have many resumes, roadmaps and chat messages. Roadmaps contain weeks and goals. | [Seven Prisma models](prisma/schema.prisma) |
-| Migrations | Two migrations create the initial schema and add the user role. Client generation updates the JavaScript database client independently. | [Migration history](prisma/migrations) |
+| Relational modeling | A user has at most one profile and can have many resumes, roadmaps and chat messages. Roadmaps contain weeks and goals. | [Prisma models](prisma/schema.prisma) |
+| Migrations | Three migrations create the initial schema, add the user role and track replay IDs. Client generation updates the JavaScript database client independently. | [Migration history](prisma/migrations) |
 | File handling | Multer accepts private PDF/DOCX uploads. The route validates files, extracts text and allows analysis retries without exposing raw text or file paths in the public response. | [Resume routes](src/routes/resume.js) |
 | Idempotency | A goal PATCH takes an explicit `completed` boolean. Repeating the same update preserves its completion time. | [Roadmap routes](src/routes/roadmap.js) |
 | Transactions | Chat saves the question and reply together after successful inference. A failed AI call leaves no unmatched question. | [Chat routes](src/routes/chat.js) |
@@ -185,6 +227,18 @@ and [TLS](https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Securit
   cost 12, successful matching and rejection of an incorrect password.
 - **Pending** — End-to-end encrypted requests, live AI responses, real resume
   parsing and production TLS verification. See [Phase 1 log](PHASE1_CHANGELOG.md).
+
+### Phase 1.1 - Authentication encryption | 2026-12-24
+
+- Added the public-key endpoint, login and signup middleware, rotation,
+  three rollout modes and persistent replay checks. No new runtime dependencies.
+- Run `npm test` for isolated regression and HTTP checks. Run
+  `node --env-file=.env.local test/localAuth.mjs` only against local PostgreSQL
+  with the sibling frontend present. It retains one synthetic account per run.
+- Verified the frontend encryption function in Node against temporary Express
+  listeners and real local PostgreSQL. Unicode signup, duplicate account,
+  wrong password, concurrent replay, JWT and both enabled modes passed.
+- Pending browser activation, deployed TLS and hosted migration. No AI changes.
 
 ### Template for each future phase
 
