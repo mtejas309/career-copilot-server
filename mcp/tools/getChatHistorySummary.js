@@ -6,7 +6,7 @@ async function getChatHistorySummary({ userId }) {
   try {
     const messages = await prisma.chatMessage.findMany({
       where: { userId, role: 'user' },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: 20,
     });
 

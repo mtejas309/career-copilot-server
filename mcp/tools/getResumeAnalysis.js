@@ -6,7 +6,7 @@ async function getResumeAnalysis({ userId }) {
   try {
     const resume = await prisma.resume.findFirst({
       where: { userId },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
     if (!resume) return { error: 'No resume found for this user' };
     if (!resume.analysisJson) return { error: 'Resume uploaded but not yet analyzed' };

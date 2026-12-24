@@ -1,7 +1,7 @@
 const prisma = require('../lib/prisma');
 
 exports.latest = userId => prisma.roadmap.findFirst({
-  where: { userId }, orderBy: { generatedAt: 'desc' },
+  where: { userId }, orderBy: [{ generatedAt: 'desc' }, { id: 'desc' }],
   include: { weeks: { include: { goals: true }, orderBy: { weekNumber: 'asc' } } },
 });
 

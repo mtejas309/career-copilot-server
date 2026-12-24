@@ -17,8 +17,15 @@ function settings(env = process.env, local = false) {
     host: local || env.BIND_LOOPBACK === 'true' ? '127.0.0.1' : undefined };
 }
 
+function poolSettings(env = process.env) {
+  const raw = env.DB_POOL_MAX ?? '10';
+  if (!/^[1-9][0-9]*$/.test(raw) || Number(raw) > 100) throw new Error('Invalid DB_POOL_MAX');
+  return { max: Number(raw), connectionTimeoutMillis: 10000, idleTimeoutMillis: 30000 };
+}
+
 function validateStartup(env, local) {
   const config = settings(env, local);
+  poolSettings(env);
   if (!URL.canParse(env.DATABASE_URL)) throw new Error('Invalid DATABASE_URL');
   const url = new URL(env.DATABASE_URL);
   if (!['postgres:', 'postgresql:'].includes(url.protocol) || !url.hostname ||
@@ -40,4 +47,4 @@ function loadConfig(local) {
   return validateStartup(process.env, local);
 }
 
-module.exports = { loadConfig, settings, validateStartup };
+module.exports = { poolSettings, loadConfig, settings, validateStartup };

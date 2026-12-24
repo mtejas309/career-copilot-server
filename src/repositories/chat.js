@@ -1,11 +1,11 @@
 const prisma = require('../lib/prisma');
 
-exports.history = userId => prisma.chatMessage.findMany({
-  where: { userId }, orderBy: { createdAt: 'asc' },
+exports.history = (userId, page) => prisma.chatMessage.findMany({
+  ...page, where: { userId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
 });
 
 exports.recent = (userId, take) => prisma.chatMessage.findMany({
-  where: { userId }, orderBy: { createdAt: 'desc' }, take,
+  where: { userId }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take,
 });
 
 exports.saveTurn = async (userId, question, reply) => {

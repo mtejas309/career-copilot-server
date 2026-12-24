@@ -55,6 +55,14 @@ async function run(mode) {
     assert.equal((await fetch(api + 'admin/users', { headers })).status, 403);
     assert.equal((await fetch(api + 'roadmap', { headers })).status, 404);
     assert.deepEqual(await (await fetch(api + 'chat/history', { headers })).json(), []);
+    if (mode === 'required') {
+      const createdAt = new Date();
+      await prisma.chatMessage.createMany({ data: ['first', 'second'].map(content => ({
+        userId: profile.userId, content, createdAt, role: 'user',
+      })) });
+      const page = await (await fetch(api + 'chat/history?page=2&limit=1', { headers })).json();
+      assert.deepEqual(page.map(row => row.content), ['second']);
+    }
     console.log(mode, 'passed including concurrent replay, JWT, profile, admin denial and empty states');
   } finally {
     server.close();

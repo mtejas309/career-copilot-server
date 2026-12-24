@@ -49,6 +49,13 @@ function openapi(mode) {
     const op = { summary, responses, tags: [path.split('/')[2] || 'system'] };
     if (publicRoute) op.security = [];
     if (path.includes('{id}')) op.parameters = [{ name: 'id', in: 'path', required: true, schema: { ...integer, minimum: 1 } }];
+    if (method === 'get' && ['/api/chat/history', '/api/admin/users'].includes(path)) {
+      op.parameters = ['page', 'limit'].map(name => ({
+        name, in: 'query', description: 'Opt in to pagination. Defaults to page 1, limit 25. Maximum offset 100000.',
+        schema: { type: 'integer', minimum: 1, maximum: name === 'page' ? 100001 : 100 },
+      }));
+      responses[400] = { description: 'Invalid pagination', content: json(ref('Error')) };
+    }
     if (body) op.requestBody = { required: true, content: upload ? { 'multipart/form-data': { schema: body } } : json(body) };
     (paths[path] ??= {})[method] = op;
   }

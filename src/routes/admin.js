@@ -1,3 +1,4 @@
+const { pagination } = require('../lib/pagination');
 const router = require('express').Router();
 const { requireAuth } = require('../middleware/auth');
 const { requireAdmin } = require('../middleware/admin');
@@ -13,7 +14,7 @@ function target(req) {
   return id;
 }
 
-router.get('/users', action(() => admin.list()));
+router.get('/users', action(req => admin.list(pagination(req.query))));
 router.get('/users/:id', action(async req => {
   const user = await admin.detail(target(req));
   check(user, 404, 'User not found');

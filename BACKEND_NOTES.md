@@ -100,7 +100,7 @@ This is the best feature to explain how the application connects AI to real user
 | Why store resume analysis as JSON but goals as rows? | Analysis is usually returned as a report. Goals have individual IDs, completion states and timestamps that change independently. |
 | Why a database table for replay IDs? | Two API processes can receive the same request simultaneously. A shared unique key allows only one insert to succeed. |
 | How do you limit model costs? | Chat bounds initial history and routes apply rate limits. Tool loops still need explicit limits and the system has no measured cost savings yet. |
-| What would you improve first? | Measure the latest-roadmap and chat queries before changing indexes. Look at row counts and query plans. This is planned for Phase 3. |
+| What would you improve first? | Check actual hosted query plans before assuming a synthetic benchmark generalizes. |
 | What security risks remain? | JavaScript can read local storage. Logout cannot revoke a copied token. The credential envelope only covers signup and login. HTTPS is still needed for tokens, responses and other requests. |
 
 ## How I would explain the Phase 2 architecture
@@ -128,7 +128,7 @@ This is the best feature to explain how the application connects AI to real user
 
 ## Technical reference and phase records
 
-**Current state** - The Phase 2 backend runs locally. Vite on 5173 encrypts signup and login. Port 3000 requires encrypted submissions. Phase 3 awaits approval.
+**Current state** - The API runs locally. Vite on 5173 encrypts signup and login. Port 3000 requires encrypted submissions. Database indexes are installed on local PostgreSQL only.
 
 Restart the Neon-backed API with `npm run dev` or `npm start`. The ignored `.env` holds its connection and separate RSA key. `BIND_LOOPBACK=true` restricts the listener to this computer. Keep private keys out of frontend settings and Git.
 
@@ -392,6 +392,17 @@ The local-only database did not contain the original account. Applied only the r
 - Real local PostgreSQL: the frontend encryption helper and temporary Express servers passed optional and required login flows, concurrent replay, JWT, profile persistence, admin denial and empty history/roadmap checks. Local smoke tests create synthetic records.
 - Both migration histories were current. The running Neon-backed server returned health and the required-mode specification. The account owner's browser session and live AI provider responses were not tested in Phase 2.
 - Manual check: open the API document, log in from React, inspect X-Request-Id, save and reload the profile, then check that an unauthenticated profile request returns 401. No frontend changes needed.
+
+### Phase 3 - Database access | 2026-12-24
+
+**How would you load a long conversation?** GET /api/chat/history?page=2&limit=25 uses the authenticated owner and returns rows 26 through 50. Both chat and admin user lists retain full arrays when no pagination is requested. Limits are 1 to 100 with an offset cap of 100000. Ordering by time then ID prevents tied timestamps from changing the order. Offset pages can still shift under concurrent writes.
+
+**Why this index?** The coach needs the newest 19 messages for one user. A B-tree on user ID, time and ID lets PostgreSQL scan that user's range backward and stop early. In one local EXPLAIN ANALYZE exercise on 100000 temporary synthetic rows with 100 users, execution went from 5.218 ms (scan and sort) to 0.055 ms (backward index-only scan). The exercise selected three indexed columns. Full message reads and hosted latency will differ.
+
+- [Migration](prisma/migrations/20261224010000_read_indexes/migration.sql) adds six indexes supporting user ordering, per-user chat, resumes, plans and parent-child joins. Added indexes consume space and increase write cost. Local migrations 4/4 current. Neon rollout pending. Schedule ordinary index builds during low traffic because writes can wait.
+- Kept unique email, one profile per user and unique replay ID. Repeated messages and separate roadmap generations are legitimate. Existing nested roadmap writes and paired chat transactions protect related rows. Ownership follows each parent relation. Cascades remove dependent records on deletion, so no new delete behavior was introduced. Admin counts and nested Prisma includes avoid per-row application queries.
+- The shared Prisma adapter bounds connections per process with DB_POOL_MAX (default 10), a 10-second connect timeout and 30-second idle timeout. Budget across replicas.
+- 21 tests passed. Real local PostgreSQL checked both auth modes and page two of a tied timestamp pair. Synthetic account, profile and messages remain local. No live AI calls.
 
 ### Template for each future phase
 

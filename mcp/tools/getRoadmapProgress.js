@@ -6,7 +6,7 @@ async function getRoadmapProgress({ userId }) {
   try {
     const roadmap = await prisma.roadmap.findFirst({
       where: { userId },
-      orderBy: { generatedAt: 'desc' },
+      orderBy: [{ generatedAt: 'desc' }, { id: 'desc' }],
       include: {
         weeks: {
           include: { goals: true },

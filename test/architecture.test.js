@@ -134,3 +134,30 @@ test('roadmap creation keeps the authenticated owner and nested week and goal st
   ai.generateRoadmap = async () => { throw new Error('private provider failure'); };
   assert.equal((await get('/api/roadmap/generate', { method: 'POST', headers })).status, 503);
 });
+
+test('optional pagination keeps ownership, caps work and orders tied timestamps by ID', async t => {
+  const { get } = await fixture(t);
+  const headers = { Authorization: 'Bearer ' + jwt.sign({ userId: 7 }, process.env.JWT_SECRET) };
+  let query;
+  prisma.chatMessage = { findMany: async args => { query = args; return []; } };
+  const path = '/api/chat/history';
+  assert.equal((await get(path, { headers })).status, 200);
+  assert.equal(query.take, undefined);
+  assert.equal((await get(path + '?page=2&limit=3&userId=9', { headers })).status, 200);
+  assert.deepEqual(query, { skip: 3, take: 3, where: { userId: 7 }, orderBy: [{createdAt:'asc'}, {id:'asc'}] });
+  for (const bad of ['limit=101','page=0','page=1&page=2','limit=-1','page=1000000']) {
+    assert.equal((await get(path + '?' + bad, { headers })).status, 400);
+  }
+  prisma.user.findUnique = async () => ({ role: 'admin' });
+  prisma.user.findMany = async args => { query = args; return []; };
+  assert.equal((await get('/api/admin/users?page=2', { headers })).status, 200);
+  assert.equal(query.skip, 25);
+  assert.equal(query.take, 25);
+});
+
+test('pool size must be bounded', () => {
+  const { poolSettings } = require('../src/config');
+  assert.equal(poolSettings({}).max, 10);
+  assert.equal(poolSettings({ DB_POOL_MAX: '5' }).max, 5);
+  assert.throws(() => poolSettings({ DB_POOL_MAX: '0' }));
+});

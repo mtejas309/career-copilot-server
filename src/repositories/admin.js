@@ -1,6 +1,7 @@
 const prisma = require('../lib/prisma');
 
-exports.list = () => prisma.user.findMany({
+exports.list = page => prisma.user.findMany({
+  ...page,
   select: {
     id: true,
     name: true,
@@ -15,7 +16,7 @@ exports.list = () => prisma.user.findMany({
       },
     },
   },
-  orderBy: { createdAt: 'desc' },
+  orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
 });
 
 exports.detail = id => prisma.user.findUnique({
@@ -28,11 +29,11 @@ exports.detail = id => prisma.user.findUnique({
     createdAt: true,
     profile: true,
     resumes: {
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       select: { id: true, analysisJson: true, createdAt: true },
     },
     roadmaps: {
-      orderBy: { generatedAt: 'desc' },
+      orderBy: [{ generatedAt: 'desc' }, { id: 'desc' }],
       include: { weeks: { include: { goals: true } } },
     },
   },
