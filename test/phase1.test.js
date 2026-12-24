@@ -141,6 +141,25 @@ test('resume retrieval and retry are user-scoped, and private file paths/text ar
   });
 });
 
+test('agents enforce auth and validation before declining requests without Gemini', async t => {
+  const previous = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = '';
+  t.after(() => {
+    if (previous === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = previous;
+  });
+  const app = express();
+  app.use(express.json(), require('../src/routes/agents'));
+  await withServer(app, async base => {
+    assert.equal((await request(base, '/daily-plan')).status, 401);
+    const options = { user: 1, method: 'POST' };
+    assert.equal((await request(base, '/interview/evaluate', options)).status, 400);
+    const body = { question: 'Example?', answer: 'Example' };
+    assert.equal((await request(base, '/interview/evaluate', { ...options, body })).status, 503);
+    assert.equal((await request(base, '/daily-plan', { user: 1 })).status, 503);
+  });
+});
+
 test('app does not register a public upload route', async () => {
   // Substitute unrelated routers to isolate application-level middleware.
   for (const route of ['auth','profile','admin','agents']) {

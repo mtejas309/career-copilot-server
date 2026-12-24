@@ -1,4 +1,13 @@
-require('dotenv').config();
+const local = require.main === module && process.argv.includes('--local');
+if (local) {
+  const { parsed } = require('dotenv').config({ path: '.env.local', override: true });
+  if (!parsed?.DATABASE_URL || !parsed.JWT_SECRET ||
+      !['localhost', '127.0.0.1', '[::1]'].includes(new URL(parsed.DATABASE_URL).hostname)) {
+    throw new Error('Set a loopback DATABASE_URL and JWT_SECRET in .env.local');
+  }
+} else {
+  require('dotenv').config();
+}
 const express = require('express');
 const cors = require('cors');
 const { rateLimit, securityHeaders, corsOptions, errorHandler } = require('./middleware/security');
@@ -34,7 +43,7 @@ if (require.main === module) {
   if (process.env.NODE_ENV === 'production' && !process.env.CORS_ORIGINS?.trim()) {
     throw new Error('Configure CORS_ORIGINS for production.');
   }
-  const port = process.env.PORT || 3000;
-  createApp().listen(port, () => console.log('Server running on port ' + port));
+  const port = (local && process.env.LOCAL_PORT) || process.env.PORT || 3000;
+  createApp().listen(port, local ? '127.0.0.1' : undefined, () => console.log('Server running on port ' + port));
 }
 module.exports = { createApp };

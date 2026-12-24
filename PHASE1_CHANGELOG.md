@@ -10,11 +10,15 @@
 - No schema migration or new dependency required.
 
 ## Setup and compatibility
+For local PostgreSQL on Node 24, configure a private `.env.local` with a loopback DATABASE_URL and a separate JWT_SECRET of at least 32 bytes. Run `npm run start:local`. This binds to 127.0.0.1 and loads that file instead of .env. Set `$env:LOCAL_PORT = '3001'` in PowerShell if port 3000 is occupied. Leave AI keys empty in both the file and shell for offline testing. Gemini-only agents return 503 without a key. Regular `npm start` still uses .env.
+
 Copy `.env.example` into a private local `.env` and configure an authorized database/AI provider; generate a new strong JWT_SECRET of at least 32 bytes. Rotating the secret invalidates prior login tokens. Configure CORS_ORIGINS for actual client origins (including preview ports).
 Merge/deploy the matching frontend Phase 1 changes together with this branch because PATCH /api/roadmap/goals/:id changed its contract.
 
 ## Test evidence
-Local Node 24: seven tests pass, including two-user authorization, idempotent status, request validation, rate limit/CORS, failed chat, private resume retry and missing public upload route. Tests use mocked Prisma/model boundaries. Live database, real resume parsing and external model calls require staging smoke tests with non-sensitive data. CI checks do not cover all these live paths.
+All eight tests passed on Node 24, including the new missing-key agent checks. The suite uses mocked database and model boundaries.
+
+Separate HTTP checks against local PostgreSQL passed for registration, duplicate email, login, identity, profile validation and persistence, two-user isolation, admin denial and missing-key chat and agent responses. Failed chat left history empty. Both configured databases reported both migrations applied. Real document parsing and live AI responses remain unverified.
 
 ## Remaining work
 Distributed rate limit, secure revocable sessions, audit logs, file cleanup/retention, malware scanning, robust parser isolation (signature check alone is not sufficient), production storage, validated AI outputs, unified providers, timeouts and bounded tool loops. Interview persistence, RAG, standard MCP, and orchestration remain future phases.
