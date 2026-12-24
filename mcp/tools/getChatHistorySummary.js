@@ -3,7 +3,6 @@
 const prisma = require('../../src/lib/prisma');
 
 async function getChatHistorySummary({ userId }) {
-  console.log(`[MCP] getChatHistorySummary called for userId=${userId}`);
   try {
     const messages = await prisma.chatMessage.findMany({
       where: { userId, role: 'user' },
@@ -30,9 +29,8 @@ async function getChatHistorySummary({ userId }) {
       recentQuestions,
       totalMessagesSent: messages.length,
     };
-  } catch (err) {
-    console.error('[MCP] getChatHistorySummary error:', err.message);
-    return { error: err.message };
+  } catch {
+    return { error: 'Tool unavailable' };
   }
 }
 

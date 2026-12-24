@@ -66,11 +66,9 @@ async function generateText(prompt) {
   let lastError;
   for (const provider of WAVE) {
     if (!isProviderAvailable(provider)) {
-      console.log(`[ModelRouter] Skipping ${provider.name} (no API key)`);
       continue;
     }
     try {
-      console.log(`[ModelRouter] Trying ${provider.name} for text generation`);
       let text;
       if (provider.name === 'gemini') {
         const fn = await geminiGenerateText(provider.textModel);
@@ -83,11 +81,9 @@ async function generateText(prompt) {
           prompt
         );
       }
-      console.log(`[ModelRouter] ${provider.name} succeeded`);
       return { text, provider: provider.name };
     } catch (err) {
       if (isRateLimit(err)) {
-        console.warn(`[ModelRouter] Rate limit on ${provider.name}, switching to next wave`);
         lastError = err;
         continue;
       }
@@ -127,7 +123,6 @@ async function runGeminiChat(history, systemInstruction, toolDeclarations, execu
   while (response.functionCalls && response.functionCalls().length > 0) {
     const toolResults = [];
     for (const call of response.functionCalls()) {
-      console.log(`[ModelRouter] Gemini tool call: ${call.name}`, call.args);
       const toolResult = await executeToolFn(call.name, { ...call.args, userId });
       toolResults.push({ functionResponse: { name: call.name, response: toolResult } });
     }
@@ -166,7 +161,6 @@ async function runOpenAIChat(baseUrl, apiKey, model, messages, openAITools, exec
 
     for (const toolCall of message.tool_calls) {
       const args = JSON.parse(toolCall.function.arguments);
-      console.log(`[ModelRouter] Tool call: ${toolCall.function.name}`, args);
       const result = await executeToolFn(toolCall.function.name, { ...args, userId });
       currentMessages.push({
         role: 'tool',
@@ -194,11 +188,9 @@ async function generateWithTools(history, systemInstruction, toolDeclarations, e
   let lastError;
   for (const provider of WAVE) {
     if (!isProviderAvailable(provider)) {
-      console.log(`[ModelRouter] Skipping ${provider.name} (no API key)`);
       continue;
     }
     try {
-      console.log(`[ModelRouter] Trying ${provider.name} for agentic chat`);
       let text;
       if (provider.name === 'gemini') {
         text = await runGeminiChat(history, systemInstruction, toolDeclarations, executeToolFn, userId);
@@ -213,11 +205,9 @@ async function generateWithTools(history, systemInstruction, toolDeclarations, e
           userId
         );
       }
-      console.log(`[ModelRouter] ${provider.name} succeeded`);
       return { text, provider: provider.name };
     } catch (err) {
       if (isRateLimit(err)) {
-        console.warn(`[ModelRouter] Rate limit on ${provider.name}, switching to next wave`);
         lastError = err;
         continue;
       }

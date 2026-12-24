@@ -9,7 +9,6 @@ const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
 const model = genAI.getGenerativeModel({ model: 'gemini-2.0-flash-lite' });
 
 async function dailyStudyPlanAgent(userId) {
-  console.log(`[Agent] dailyStudyPlanAgent started for userId=${userId}`);
 
   const [profile, roadmap, chatSummary] = await Promise.all([
     getUserProfile({ userId }),

@@ -1,6 +1,6 @@
 # AI Career Copilot — Backend Server
 
-A Node.js + Express REST API powering an AI-driven career coaching platform. Features resume analysis, personalized roadmap generation, and an MCP-powered AI mentor chat.
+A Node.js + Express REST API powering an AI-driven career coaching platform. Features resume analysis, personalized roadmap generation, and an custom tool-assisted AI mentor chat.
 
 ---
 
@@ -16,7 +16,7 @@ A Node.js + Express REST API powering an AI-driven career coaching platform. Fea
 | File Uploads | Multer |
 | Resume Parsing | pdf-parse + mammoth |
 | AI | Google Gemini API |
-| AI Architecture | MCP (Model Context Protocol) |
+| AI Architecture | Custom MCP-style tool executor |
 
 ---
 
@@ -26,114 +26,43 @@ A Node.js + Express REST API powering an AI-driven career coaching platform. Fea
 - User profile management (skills, goals, education, salary)
 - Resume upload (PDF + DOCX), text extraction, AI analysis
 - AI-generated weekly learning roadmap with goal tracking
-- MCP-powered AI career mentor chat (context-aware, tool-calling)
+- custom tool-assisted AI career mentor chat (context-aware, tool-calling)
 - Super admin panel (user management, stats, role control)
 
 ---
 
-## Project Structure
+## Project structure
 
-```
-career-copilot-server/
-├── src/
-│   ├── index.js              # Express app entry point
-│   ├── lib/
-│   │   ├── prisma.js         # Prisma client singleton
-│   │   └── ai.js             # Gemini AI functions (resume, roadmap, chat)
-│   ├── middleware/
-│   │   ├── auth.js           # JWT requireAuth middleware
-│   │   └── admin.js          # requireAdmin middleware
-│   └── routes/
-│       ├── auth.js           # Signup, login, me
-│       ├── profile.js        # Profile CRUD
-│       ├── resume.js         # Upload + AI analysis
-│       ├── roadmap.js        # Generate + goal toggle
-│       ├── chat.js           # MCP-powered AI chat
-│       └── admin.js          # Admin panel routes
-├── mcp/
-│   ├── executor.js           # Tool registry + executor
-│   └── tools/
-│       ├── getUserProfile.js
-│       ├── getResumeAnalysis.js
-│       ├── getRoadmapProgress.js
-│       └── getChatHistorySummary.js
-├── prisma/
-│   └── schema.prisma         # Database schema (7 tables)
-├── uploads/                  # Uploaded resume files
-├── .env                      # Environment variables
-└── package.json
-```
+| Location | Responsibility |
+| --- | --- |
+| [src/index.js](src/index.js), [src/config.js](src/config.js) | Build the Express app and validate startup settings |
+| [src/middleware](src/middleware) | Request IDs, JSON logging, authentication, rate limits, CORS and safe errors |
+| [src/routes](src/routes), [src/controllers](src/controllers) | Match endpoints, validate HTTP input and return JSON |
+| [src/services](src/services) | Authentication, document processing, chat and roadmap workflows |
+| [src/repositories](src/repositories) | Prisma queries for API routes and transactional chat writes |
+| [src/lib](src/lib) | Prisma client, AI routing, credential envelopes, HTTP and validation helpers |
+| [mcp](mcp) | Custom tool executor and specialized agents |
+| [prisma/schema.prisma](prisma/schema.prisma) | Eight application tables, including replay protection |
 
----
+Follow a complete login or coaching request in [the application walkthrough](BACKEND_NOTES.md).
 
-## Database Schema
+## API reference
 
-```
-users           — id, name, email, password_hash, role, created_at
-profiles        — id, user_id, education, skills[], interests[], career_goal, salary_goal, daily_study_hours
-resumes         — id, user_id, file_url, raw_text, analysis_json, created_at
-roadmaps        — id, user_id, title, goal, duration, generated_at
-roadmap_weeks   — id, roadmap_id, week_number, theme, resources[]
-roadmap_goals   — id, week_id, title, completed, completed_at
-chat_messages   — id, user_id, role, content, created_at
-```
+With the server running, open [GET /openapi.json](http://localhost:3000/openapi.json)
+or load it in a local OpenAPI viewer. The [specification](src/openapi.js)
+follows the configured auth mode. Keep real credentials and tokens out of external viewers.
+All API paths remain under /api. Successful responses retain their original JSON shapes.
+Failures have an error string. Use the X-Request-Id response header to find a request
+in the structured server logs. GET /health checks the process only.
 
----
+## Custom tool architecture
 
-## API Endpoints
-
-### Auth — `/api/auth`
-| Method | Route | Auth | Description |
-|---|---|---|---|
-| POST | `/auth/signup` | — | Register, returns JWT + user |
-| POST | `/auth/login` | — | Login, returns JWT + user |
-| GET | `/auth/me` | ✅ | Get current user |
-
-### Profile — `/api/profile`
-| Method | Route | Auth | Description |
-|---|---|---|---|
-| GET | `/profile` | ✅ | Get user profile |
-| PUT | `/profile` | ✅ | Create or update profile |
-
-### Resume — `/api/resume`
-| Method | Route | Auth | Description |
-|---|---|---|---|
-| POST | `/resume/upload` | ✅ | Upload PDF/DOCX, extract text, AI analysis |
-| GET | `/resume/analysis` | ✅ | Get latest resume analysis |
-
-### Roadmap — `/api/roadmap`
-| Method | Route | Auth | Description |
-|---|---|---|---|
-| GET | `/roadmap` | ✅ | Get current roadmap with weeks + goals |
-| POST | `/roadmap/generate` | ✅ | Generate AI roadmap from profile + resume |
-| PATCH | `/roadmap/goals/:id` | ✅ | Toggle goal completed |
-
-### Chat — `/api/chat`
-| Method | Route | Auth | Description |
-|---|---|---|---|
-| GET | `/chat/history` | ✅ | Get all messages |
-| POST | `/chat/message` | ✅ | Send message, get MCP-powered AI reply |
-| DELETE | `/chat/history` | ✅ | Clear chat history |
-
-### Admin — `/api/admin` (admin role required)
-| Method | Route | Auth | Description |
-|---|---|---|---|
-| GET | `/admin/stats` | ✅ Admin | Platform totals |
-| GET | `/admin/users` | ✅ Admin | All users with usage counts |
-| GET | `/admin/users/:id` | ✅ Admin | Full user detail |
-| DELETE | `/admin/users/:id` | ✅ Admin | Delete user |
-| PATCH | `/admin/users/:id/role` | ✅ Admin | Promote or demote role |
-
----
-
-## MCP Architecture
-
-The AI chat uses **Model Context Protocol** — Gemini decides which tools to call based on the user's message, fetches real user data, then generates a personalized response.
+The model can request tools. A custom in-process executor supplies user-scoped results. Standard MCP transport is planned for a later phase.
 
 ```
 User message
      ↓
-Gemini decides required tools
+The configured model decides required tools
      ↓
 MCP executor runs tools
      ↓
@@ -142,7 +71,7 @@ getResumeAnalysis()     → strengths, skill gaps
 getRoadmapProgress()    → completed %, pending goals
 getChatHistorySummary() → recent topics, questions
      ↓
-Gemini generates personalized response
+The configured model generates personalized response
 ```
 
 ---
@@ -152,7 +81,7 @@ Gemini generates personalized response
 ### 1. Clone and install
 
 ```bash
-git clone https://github.com/your-username/career-copilot-server.git
+git clone https://github.com/mtejas309/career-copilot-server.git
 cd career-copilot-server
 npm install
 ```
@@ -163,8 +92,8 @@ Create a `.env` file:
 
 ```env
 DATABASE_URL="postgresql://user:password@host/dbname?sslmode=require"
-JWT_SECRET="your_long_random_secret"
-GEMINI_API_KEY="your_gemini_api_key"
+JWT_SECRET=""
+GEMINI_API_KEY=""
 PORT=3000
 ```
 
@@ -172,10 +101,16 @@ PORT=3000
 - **JWT_SECRET** — Generate with `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"`
 - **GEMINI_API_KEY** — Get from [aistudio.google.com](https://aistudio.google.com)
 
+Use a JWT secret of at least 32 bytes. Production requires explicit CORS_ORIGINS
+and a trusted TLS terminator for authentication. See [the rollout guide](BACKEND_NOTES.md#activation-and-rollback)
+for encrypted signup and login. The standard launcher reads .env. Use npm run start:local
+with a separate .env.local for loopback PostgreSQL.
+
 ### 3. Run database migrations
 
 ```bash
-npm run db:migrate
+npx prisma migrate status
+npx prisma migrate deploy
 npm run db:generate
 ```
 
@@ -218,6 +153,7 @@ UPDATE users SET role = 'admin' WHERE email = 'your@email.com';
 
 | Script | Description |
 |---|---|
+| `npm test` | Run the regression suite |
 | `npm run dev` | Start with auto-reload |
 | `npm start` | Start production server |
 | `npm run db:migrate` | Run Prisma migrations |

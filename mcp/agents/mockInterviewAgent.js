@@ -10,7 +10,6 @@ const model = genAI.getGenerativeModel({ model: 'gemini-2.0-flash-lite' });
 
 // Step 1: Generate interview questions
 async function generateInterviewQuestions(userId) {
-  console.log(`[Agent] mockInterviewAgent generateQuestions for userId=${userId}`);
 
   const [profile, resume] = await Promise.all([
     getUserProfile({ userId }),
@@ -57,7 +56,6 @@ Return only valid JSON, no markdown fences.`;
 
 // Step 2: Evaluate a single answer
 async function evaluateAnswer(question, answer, role) {
-  console.log('[Agent] mockInterviewAgent evaluateAnswer');
 
   const prompt = `You are a senior ${role} interviewer. Evaluate this interview answer.
 
@@ -83,7 +81,6 @@ Return only valid JSON, no markdown fences.`;
 
 // Step 3: Generate final interview summary after all answers
 async function generateInterviewSummary(questions, answers) {
-  console.log(`[Agent] mockInterviewAgent generateSummary`);
 
   const prompt = `You are a senior interviewer. Summarize this mock interview performance.
 

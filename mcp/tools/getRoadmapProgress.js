@@ -3,7 +3,6 @@
 const prisma = require('../../src/lib/prisma');
 
 async function getRoadmapProgress({ userId }) {
-  console.log(`[MCP] getRoadmapProgress called for userId=${userId}`);
   try {
     const roadmap = await prisma.roadmap.findFirst({
       where: { userId },
@@ -34,9 +33,8 @@ async function getRoadmapProgress({ userId }) {
       progressPercentage,
       currentWeek: roadmap.weeks.find((w) => w.goals.some((g) => !g.completed))?.weekNumber ?? roadmap.duration,
     };
-  } catch (err) {
-    console.error('[MCP] getRoadmapProgress error:', err.message);
-    return { error: err.message };
+  } catch {
+    return { error: 'Tool unavailable' };
   }
 }
 

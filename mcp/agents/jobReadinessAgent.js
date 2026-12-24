@@ -9,7 +9,6 @@ const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
 const model = genAI.getGenerativeModel({ model: 'gemini-2.0-flash-lite' });
 
 async function jobReadinessAgent(userId) {
-  console.log(`[Agent] jobReadinessAgent started for userId=${userId}`);
 
   const [profile, resume, roadmap] = await Promise.all([
     getUserProfile({ userId }),

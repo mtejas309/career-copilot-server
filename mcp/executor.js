@@ -56,7 +56,6 @@ const toolDeclarations = [
 async function executeTool(name, args) {
   const tool = tools[name];
   if (!tool) throw new Error(`Unknown MCP tool: ${name}`);
-  console.log(`[MCP Executor] Running tool: ${name}`, args);
   return await tool(args);
 }
 

@@ -1,3 +1,4 @@
+const { failure } = require('./http');
 const { createPrivateKey, createPublicKey, privateDecrypt, createDecipheriv, constants } = require('node:crypto');
 
 const idPattern = /^[A-Za-z0-9_-]{1,64}$/;
@@ -93,9 +94,10 @@ async function reserve(requestId) {
 
 function authEnvelope(env = process.env, claim = reserve, clock = Date.now) {
   const config = configuration(env, clock());
-  const unavailable = res => res.status(503).json({ error: 'Authentication service unavailable' });
-  const reject = res => res.status(400).json({ error: 'Invalid authentication request' });
+  const unavailable = res => failure(res, 503, 'Authentication service unavailable');
+  const reject = res => failure(res, 400, 'Invalid authentication request');
   return {
+    mode: config.mode,
     publicKey(_req, res) {
       res.set('Cache-Control', 'no-store');
       return config.publication ? res.json(config.publication) : unavailable(res);

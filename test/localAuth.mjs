@@ -42,7 +42,20 @@ async function run(mode) {
     const me = await fetch(base + 'me', { headers: { Authorization: 'Bearer ' + token } });
     assert.equal(me.status, 200);
     assert.equal((await me.json()).email, account.email);
-    console.log(mode, 'passed including concurrent replay and JWT');
+    const headers = { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' };
+    const api = 'http://127.0.0.1:' + server.address().port + '/api/';
+    const saved = await fetch(api + 'profile', {
+      method: 'PUT', headers, body: JSON.stringify({ skills: ['React', 'React'], dailyStudyHours: 2 }),
+    });
+    assert.equal(saved.status, 200);
+    assert.ok(saved.headers.get('x-request-id'));
+    const profile = await (await fetch(api + 'profile', { headers })).json();
+    assert.deepEqual(profile.skills, ['React']);
+    assert.equal(profile.dailyStudyHours, 2);
+    assert.equal((await fetch(api + 'admin/users', { headers })).status, 403);
+    assert.equal((await fetch(api + 'roadmap', { headers })).status, 404);
+    assert.deepEqual(await (await fetch(api + 'chat/history', { headers })).json(), []);
+    console.log(mode, 'passed including concurrent replay, JWT, profile, admin denial and empty states');
   } finally {
     server.close();
   }

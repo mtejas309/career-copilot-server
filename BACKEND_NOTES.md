@@ -19,7 +19,8 @@ Browser
          | HTTP requests for JSON or multipart file uploads
          v
 One Node.js / Express application
-  CORS, limits, authentication and route handlers
+  Request ID, CORS, limits, authentication, routes
+  Controllers -> services -> repositories
          |
          +-- Prisma --------------------------> PostgreSQL on Neon
          |                                      accounts, profiles, resume text,
@@ -33,7 +34,7 @@ One Node.js / Express application
          +-- specialized agents --------------> Gemini directly
 ~~~
 
-This is a **single backend application**. The routes coordinate validation, database work and AI calls in the same Node process. The browser calls the API. Only the backend accesses PostgreSQL and the AI provider credentials. The provider can request a tool, but the application executes it.
+This is a **single backend application**. HTTP handlers validate inputs. Services coordinate AI calls and business rules. Repositories own the database queries for the seven route modules. These functions share one Node process. The browser calls the API. Only the backend accesses PostgreSQL and the AI provider credentials. The provider can request a tool, but the application executes it.
 
 The two branches for file storage matter. A PostgreSQL backup includes extracted resume text and analysis. Recovering the original files also requires a backup of the upload directory.
 
@@ -59,13 +60,13 @@ The first save creates a profile. A later save updates it. A unique user ID in t
 
 ### 3. The user uploads a resume
 
-The [upload handler](src/routes/resume.js) accepts one PDF or DOCX up to 10 MB, checks its signature and extracts text. The backend sends extracted text to a configured model for analysis. A successful analysis can include strengths, missing skills and recommendations.
+The [upload route](src/routes/resume.js) and [resume service](src/services/resume.js) accept one PDF or DOCX up to 10 MB, check its signature and extract text. The backend sends extracted text to a configured model for analysis. A successful analysis can include strengths, missing skills and recommendations.
 
 **What if the provider is unavailable?** A valid upload can still return 201 with `aiUnavailable: true`. The backend retains the file and extracted text. The user can retry analysis without uploading again. A document the server cannot read is rejected instead. The normal response omits the raw text and file path.
 
 ### 4. The user generates a roadmap and checks off a goal
 
-The [roadmap handler](src/routes/roadmap.js) reads the profile and latest resume in parallel. A profile is required. If resume analysis is missing, the handler supplies an empty analysis object. The model proposes a plan. Prisma saves the roadmap, weeks and individual goals in one nested write. Generating again creates another plan. The read endpoint selects the latest one.
+The [roadmap service](src/services/roadmap.js) reads the profile and latest resume in parallel. A profile is required. If resume analysis is missing, the handler supplies an empty analysis object. The model proposes a plan. Prisma saves the roadmap, weeks and individual goals in one nested write. Generating again creates another plan. The read endpoint selects the latest one.
 
 Suppose the first goal is "Build an Express endpoint." Checking it sends `PATCH /api/roadmap/goals/:id` with `{"completed":true}`. Three design decisions are visible in this one click.
 
@@ -77,7 +78,7 @@ Suppose the first goal is "Build an Express endpoint." Checking it sends `PATCH 
 
 This is the best feature to explain how the application connects AI to real user data.
 
-1. The [chat handler](src/routes/chat.js) validates the message and loads up to 19 prior messages for this user. The new question brings the initial conversation window to 20 messages.
+1. The [chat handler](src/routes/chat.js) validates the message. The [chat service](src/services/chat.js) loads up to 19 prior messages for this user. The new question brings the initial conversation window to 20 messages.
 2. The [model router](src/lib/modelRouter.js) sends the conversation and available tool descriptions to a configured provider. The model can request a progress lookup.
 3. The server supplies the authenticated user ID when calling the [tool executor](mcp/executor.js). The [progress tool](mcp/tools/getRoadmapProgress.js) reads the latest plan and computes progress. If three of eight goals are complete, it reports 38% after rounding and identifies the first week with unfinished goals.
 4. The model can use those pending goals to suggest a study session. The application calculates the percentage. The model writes the advice.
@@ -99,12 +100,35 @@ This is the best feature to explain how the application connects AI to real user
 | Why store resume analysis as JSON but goals as rows? | Analysis is usually returned as a report. Goals have individual IDs, completion states and timestamps that change independently. |
 | Why a database table for replay IDs? | Two API processes can receive the same request simultaneously. A shared unique key allows only one insert to succeed. |
 | How do you limit model costs? | Chat bounds initial history and routes apply rate limits. Tool loops still need explicit limits and the system has no measured cost savings yet. |
-| What would you improve first? | Separate the route handlers from business logic and data access. For example, keep HTTP parsing in the roadmap route and test the ownership and completion rules independently. This is planned for Phase 2. |
+| What would you improve first? | Measure the latest-roadmap and chat queries before changing indexes. Look at row counts and query plans. This is planned for Phase 3. |
 | What security risks remain? | JavaScript can read local storage. Logout cannot revoke a copied token. The credential envelope only covers signup and login. HTTPS is still needed for tokens, responses and other requests. |
+
+## How I would explain the Phase 2 architecture
+
+> Originally a login route validated the form, queried PostgreSQL, compared a password and signed a token. Changing how we look up users meant editing an HTTP handler. I split those responsibilities so I can change the query while keeping the browser contract stable.
+
+### Trace a login through the code
+
+| Step | Responsibility | What to open |
+| --- | --- | --- |
+| 1. Accept the request | Assign a request ID, check CORS and rate limits, parse at most 24 KB and verify the credential envelope. | [Express entry point](src/index.js) |
+| 2. Check the fields | The controller validates the email and password and passes ordinary values to the service. | [Auth controller](src/controllers/auth.js) |
+| 3. Authenticate | The service requests a user by email, checks bcrypt and issues the signed session. | [Auth service](src/services/auth.js) |
+| 4. Access data | Prisma executes the query. Only the service sees the stored hash during login. The API returns selected account fields. | [User repository](src/repositories/users.js) |
+| 5. Respond | The shared action helper preserves the existing JSON body. Expected failures use a status and safe message. Express 5 forwards rejected promises to the final error handler. | [HTTP helpers](src/lib/http.js) and [error mapping](src/middleware/security.js) |
+| 6. Troubleshoot | Match the X-Request-Id response header to the JSON log. Read status, route template and duration without copying a password, token or entire request. | [Request logging](src/middleware/requestLog.js) |
+
+**Why are some handlers still in the router?** A profile read only passes an authenticated ID to a repository. A separate service would merely forward the call. Roadmap generation has multiple steps and failure cases, so the service earns its place. This is separation of concerns applied according to actual complexity.
+
+**Why keep the existing URLs and JSON shapes?** React reads the token directly from the response, expects arrays for history and can receive null for an empty profile. Adding a wrapper would break those callers. A request ID travels in a header. No breaking contract justified a new URL version.
+
+**How do you find a failure?** Suppose a user reports that saving a profile failed. Ask for the request ID and time. A 400 may mean a field was invalid. A 503 can indicate database availability. An unexpected error returns a generic 500. The status log narrows the search but does not include stack traces or the original payload.
+
+**API reference** - Open [the running OpenAPI 3.0.3 document](http://localhost:3000/openapi.json). It describes 27 operations and selects the credential schema for the configured rollout mode. Use an OpenAPI viewer locally. Only the JSON document is served. The schemas for model-generated agent replies remain flexible.
 
 ## Technical reference and phase records
 
-**Current state** - Phase 1.1 is active locally. Vite on 5173 encrypts signup and login. Port 3000 requires encrypted submissions. Phase 2 is pending.
+**Current state** - The Phase 2 backend runs locally. Vite on 5173 encrypts signup and login. Port 3000 requires encrypted submissions. Phase 3 awaits approval.
 
 Restart the Neon-backed API with `npm run dev` or `npm start`. The ignored `.env` holds its connection and separate RSA key. `BIND_LOOPBACK=true` restricts the listener to this computer. Keep private keys out of frontend settings and Git.
 
@@ -127,7 +151,7 @@ from someone who controls the browser.
 ## 1. Follow a request through the backend
 
 ```text
-React form → Axios → Express middleware → route handler → Prisma → PostgreSQL
+React -> Axios -> Express -> controller -> service -> repository -> Prisma -> PostgreSQL
                          ↑                      |
                 JWT on protected routes         └→ JSON response → React
 ```
@@ -138,7 +162,7 @@ limit is 300 API requests per minute per IP. Signup and login share an
 additional 15 attempts per 15 minutes per IP. Counters live in one process.
 
 Express combines the mount path `/api/auth` with the route path `/login`.
-[auth.js](src/routes/auth.js) contains the handler. [prisma.js](src/lib/prisma.js)
+The [auth router](src/routes/auth.js) selects a [controller](src/controllers/auth.js). The [auth service](src/services/auth.js) handles credentials through the [user repository](src/repositories/users.js). [prisma.js](src/lib/prisma.js)
 connects Prisma to PostgreSQL through the pg adapter. The
 [schema](prisma/schema.prisma) maps JavaScript fields to database columns.
 Unhandled errors reach [security.js](src/middleware/security.js), which returns
@@ -359,6 +383,15 @@ cover local HTTP and application encryption only.
 ### Phase 1.1 follow-up - 2026-12-24 | Neon restored
 
 The local-only database did not contain the original account. Applied only the replay table and index migration to Neon. All three migrations are current. Port 3000 now uses Neon with required encryption. Verified account presence, an encrypted unknown-user response (401), a new Neon replay row, duplicate and plaintext rejection (400), and 13 passing tests. No real user password was tested.
+
+### Phase 2 - Backend architecture | 2026-12-24
+
+- Split route handling, business workflows and persistence. Centralized startup checks in [config](src/config.js), introduced correlation IDs and removed raw provider and tool logs.
+- Added GET /openapi.json. Existing frontend URLs and successful response shapes remain unchanged. No new dependencies, tables or migrations.
+- Automated checks: 19 passing tests, including mocked Prisma and model calls, error mapping, log privacy, ownership, nested roadmap writes and documented route coverage.
+- Real local PostgreSQL: the frontend encryption helper and temporary Express servers passed optional and required login flows, concurrent replay, JWT, profile persistence, admin denial and empty history/roadmap checks. Local smoke tests create synthetic records.
+- Both migration histories were current. The running Neon-backed server returned health and the required-mode specification. The account owner's browser session and live AI provider responses were not tested in Phase 2.
+- Manual check: open the API document, log in from React, inspect X-Request-Id, save and reload the profile, then check that an unauthenticated profile request returns 401. No frontend changes needed.
 
 ### Template for each future phase
 
