@@ -1,6 +1,7 @@
 const router = require('express').Router();
 const prisma = require('../lib/prisma');
 const { requireAuth } = require('../middleware/auth');
+const { profileData } = require('../lib/validation');
 
 router.get('/profile', requireAuth, async (req, res) => {
   const profile = await prisma.profile.findUnique({ where: { userId: req.userId } });
@@ -8,11 +9,12 @@ router.get('/profile', requireAuth, async (req, res) => {
 });
 
 router.put('/profile', requireAuth, async (req, res) => {
-  const { education, skills, interests, careerGoal, salaryGoal, dailyStudyHours } = req.body;
+  const data = profileData(req.body);
+  if (!data) return res.status(400).json({ error: 'Invalid profile values' });
   const profile = await prisma.profile.upsert({
     where: { userId: req.userId },
-    update: { education, skills, interests, careerGoal, salaryGoal, dailyStudyHours },
-    create: { userId: req.userId, education, skills, interests, careerGoal, salaryGoal, dailyStudyHours },
+    update: data,
+    create: { userId: req.userId, skills: [], interests: [], ...data },
   });
   res.json(profile);
 });

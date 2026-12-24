@@ -2,6 +2,9 @@ const router = require('express').Router();
 const prisma = require('../lib/prisma');
 const { requireAuth } = require('../middleware/auth');
 const { generateRoadmap } = require('../lib/ai');
+const { positiveId } = require('../lib/validation');
+const { rateLimit } = require('../middleware/security');
+const aiLimit = rateLimit({ max: 10, windowMs: 60000, key: req => req.userId });
 
 router.get('/roadmap', requireAuth, async (req, res) => {
   const roadmap = await prisma.roadmap.findFirst({
@@ -18,7 +21,7 @@ router.get('/roadmap', requireAuth, async (req, res) => {
   res.json(roadmap);
 });
 
-router.post('/roadmap/generate', requireAuth, async (req, res) => {
+router.post('/roadmap/generate', requireAuth, aiLimit, async (req, res) => {
   const [profile, resume] = await Promise.all([
     prisma.profile.findUnique({ where: { userId: req.userId } }),
     prisma.resume.findFirst({ where: { userId: req.userId }, orderBy: { createdAt: 'desc' } }),
@@ -63,18 +66,18 @@ router.post('/roadmap/generate', requireAuth, async (req, res) => {
 });
 
 router.patch('/roadmap/goals/:id', requireAuth, async (req, res) => {
-  const id = parseInt(req.params.id);
-  const goal = await prisma.roadmapGoal.findUnique({ where: { id } });
-  if (!goal) return res.status(404).json({ error: 'Goal not found' });
-
-  const updated = await prisma.roadmapGoal.update({
-    where: { id },
-    data: {
-      completed: !goal.completed,
-      completedAt: !goal.completed ? new Date() : null,
-    },
+  const id = positiveId(req.params.id);
+  const completed = req.body?.completed;
+  if (!id || typeof completed !== 'boolean') return res.status(400).json({ error: 'Valid goal ID and completed boolean required' });
+  const where = { id, week: { roadmap: { userId: req.userId } } };
+  // Change timestamp only when status changes. Retried requests are safe.
+  await prisma.roadmapGoal.updateMany({
+    where: { ...where, completed: !completed },
+    data: { completed, completedAt: completed ? new Date() : null },
   });
-  res.json(updated);
+  const goal = await prisma.roadmapGoal.findFirst({ where });
+  if (!goal) return res.status(404).json({ error: 'Goal not found' });
+  res.json(goal);
 });
 
 module.exports = router;
