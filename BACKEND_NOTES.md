@@ -2,10 +2,9 @@
 
 **Current state** - Phase 1.1 is active locally. Vite on 5173 encrypts signup and login. Port 3000 requires encrypted submissions. Phase 2 is pending.
 
-Restart this backend with `npm run start:local` or `node --watch src/index.js --local`.
-The ordinary dev script loads a different database configuration. The local
-key and mode live in the ignored backend `.env.local`. Keep the private key
-out of frontend settings and Git.
+Restart the Neon-backed API with `npm run dev` or `npm start`. The ignored `.env` holds its connection and separate RSA key. `BIND_LOOPBACK=true` restricts the listener to this computer. Keep private keys out of frontend settings and Git.
+
+Use `npm run start:local` only for the separate local PostgreSQL database and its `.env.local` settings. The two databases have different accounts and signing secrets. Sign in again when switching.
 
 ## How login works in one minute
 
@@ -243,7 +242,7 @@ and [TLS](https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Securit
 - Verified the frontend encryption function in Node against temporary Express
   listeners and real local PostgreSQL. Unicode signup, duplicate account,
   wrong password, concurrent replay, JWT and both enabled modes passed.
-- Deployed TLS and hosted migration remain pending. No AI changes.
+- Deployed TLS remains pending. No AI changes.
 
 ### Phase 1.1 local activation - 2026-12-24
 
@@ -252,6 +251,10 @@ Both runs showed only the four envelope fields, signup 201, login 200 and
 authenticated /me 200 after reload. A direct legacy login returned 400 in
 required mode. Two synthetic users remain in local PostgreSQL. These checks
 cover local HTTP and application encryption only.
+
+### Phase 1.1 follow-up - 2026-12-24 | Neon restored
+
+The local-only database did not contain the original account. Applied only the replay table and index migration to Neon. All three migrations are current. Port 3000 now uses Neon with required encryption. Verified account presence, an encrypted unknown-user response (401), a new Neon replay row, duplicate and plaintext rejection (400), and 13 passing tests. No real user password was tested.
 
 ### Template for each future phase
 

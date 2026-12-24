@@ -55,6 +55,7 @@ if (require.main === module) {
     throw new Error('Configure CORS_ORIGINS for production.');
   }
   const port = (local && process.env.LOCAL_PORT) || process.env.PORT || 3000;
-  createApp().listen(port, local ? '127.0.0.1' : undefined, () => console.log('Server running on port ' + port));
+  const host = local || process.env.BIND_LOOPBACK === 'true' ? '127.0.0.1' : undefined;
+  createApp().listen(port, host, () => console.log('Server running on port ' + port));
 }
 module.exports = { createApp };
