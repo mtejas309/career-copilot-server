@@ -2,6 +2,7 @@ const router = require('express').Router();
 const prisma = require('../lib/prisma');
 const { requireAuth } = require('../middleware/auth');
 const { requireAdmin } = require('../middleware/admin');
+const { positiveId } = require('../lib/validation');
 
 router.use(requireAuth, requireAdmin);
 
@@ -29,7 +30,8 @@ router.get('/users', async (_req, res) => {
 
 // GET /api/admin/users/:id — full detail for one user
 router.get('/users/:id', async (req, res) => {
-  const id = parseInt(req.params.id);
+  const id = positiveId(req.params.id);
+  if (!id) return res.status(400).json({ error: 'Invalid user ID' });
   const user = await prisma.user.findUnique({
     where: { id },
     select: {
@@ -41,7 +43,7 @@ router.get('/users/:id', async (req, res) => {
       profile: true,
       resumes: {
         orderBy: { createdAt: 'desc' },
-        select: { id: true, fileUrl: true, analysisJson: true, createdAt: true },
+        select: { id: true, analysisJson: true, createdAt: true },
       },
       roadmaps: {
         orderBy: { generatedAt: 'desc' },
@@ -55,15 +57,17 @@ router.get('/users/:id', async (req, res) => {
 
 // DELETE /api/admin/users/:id — delete a user
 router.delete('/users/:id', async (req, res) => {
-  const id = parseInt(req.params.id);
+  const id = positiveId(req.params.id);
+  if (!id) return res.status(400).json({ error: 'Invalid user ID' });
   await prisma.user.delete({ where: { id } });
   res.json({ message: 'User deleted' });
 });
 
 // PATCH /api/admin/users/:id/role — promote/demote user
 router.patch('/users/:id/role', async (req, res) => {
-  const id = parseInt(req.params.id);
-  const { role } = req.body;
+  const id = positiveId(req.params.id);
+  if (!id) return res.status(400).json({ error: 'Invalid user ID' });
+  const { role } = req.body || {};
   if (!['user', 'admin'].includes(role)) {
     return res.status(400).json({ error: 'Role must be "user" or "admin"' });
   }

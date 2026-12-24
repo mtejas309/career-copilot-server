@@ -57,7 +57,7 @@ Return only valid JSON, no markdown fences.`;
 
 // Step 2: Evaluate a single answer
 async function evaluateAnswer(question, answer, role) {
-  console.log(`[Agent] mockInterviewAgent evaluateAnswer for question: ${question}`);
+  console.log('[Agent] mockInterviewAgent evaluateAnswer');
 
   const prompt = `You are a senior ${role} interviewer. Evaluate this interview answer.
 
@@ -88,7 +88,7 @@ async function generateInterviewSummary(questions, answers) {
   const prompt = `You are a senior interviewer. Summarize this mock interview performance.
 
 Questions and Answers:
-${JSON.stringify(questions.map((q, i) => ({ question: q.question, answer: answers[i] })), null, 2)}
+${JSON.stringify(questions.map((q, i) => ({ question: q, answer: answers[i] })), null, 2)}
 
 Return a JSON object with exactly these fields:
 {
