@@ -1,4 +1,108 @@
-# AI Career Copilot | Backend study notes
+# AI Career Copilot | Application walkthrough for interviews
+
+**How to use these notes** — Start with the one-minute answer. Draw the architecture from memory. Then walk through one user's journey. Use the technical reference below when the interviewer asks for implementation details.
+
+## Tell me about your project
+
+> AI Career Copilot helps a job seeker decide what to learn next. Imagine someone who knows React and wants to become a full-stack developer. They can save that goal, upload a resume, generate a weekly learning plan and track completed tasks. When they ask the coach what to study tonight, the coach can look up the tasks they still have open.
+>
+> I built the application with React, an Express API and PostgreSQL through Prisma. The backend owns user identity, permissions and saved progress. The AI provider handles tasks like analyzing resume text and drafting a plan. One design decision was to keep progress tracking independent of the model. If the provider goes down, the user can still open an existing plan and complete a task.
+
+**If asked what you verified personally**, distinguish the implemented workflow from the test evidence. The browser tests covered signup, login and session restoration using local PostgreSQL. The Neon follow-up verified encrypted request handling and account presence. Successful live AI responses and real document parsing still need verification.
+
+## What I would draw on a whiteboard
+
+~~~text
+Browser
+  React pages + AuthContext + Axios
+         |
+         | HTTP requests for JSON or multipart file uploads
+         v
+One Node.js / Express application
+  CORS, limits, authentication and route handlers
+         |
+         +-- Prisma --------------------------> PostgreSQL on Neon
+         |                                      accounts, profiles, resume text,
+         |                                      analysis, plans, goals, chat, replay IDs
+         +-- Multer and document parsers -----> private uploads/ on server disk
+         |
+         +-- AI functions and model router ---> Gemini / OpenRouter / Groq
+         |       |
+         |       +-- requested tool --> user-scoped Prisma read --> tool result
+         |
+         +-- specialized agents --------------> Gemini directly
+~~~
+
+This is a **single backend application**. The routes coordinate validation, database work and AI calls in the same Node process. The browser calls the API. Only the backend accesses PostgreSQL and the AI provider credentials. The provider can request a tool, but the application executes it.
+
+The two branches for file storage matter. A PostgreSQL backup includes extracted resume text and analysis. Recovering the original files also requires a backup of the upload directory.
+
+## Walk through one user's journey
+
+The following is an illustrative scenario. The example goals and numbers explain the code paths.
+
+### 1. A React developer creates an account
+
+The user enters a name, email and password. The browser fetches the server's public key, encrypts the form with a fresh AES key and wraps that key with RSA. Express decrypts the request, checks its timestamp and reserves its unique request ID in PostgreSQL. Reusing the same encrypted request fails before account creation.
+
+At signup, bcrypt generates a random salt and hashes the password at cost 12. Prisma stores the resulting string in `users.password_hash`. The salt and cost are part of that string. When the user returns, bcrypt reads both from the saved hash to check the submitted password.
+
+**How I explain the difference** — "The server has to recover the submitted password from the encrypted request to check it. It never needs to recover a password from the database. After login, it issues a signed token so the user can make further requests without resending the password."
+
+React saves the seven-day JWT in local storage and holds the user in memory. Axios attaches the token to subsequent API requests. On refresh, React loads the current user through `GET /api/auth/me`. Logout clears the browser's copy. A copied token can still work until expiry because server-side revocation is pending.
+
+### 2. The user sets a full-stack career goal
+
+From the Profile page, the user enters React as a skill, full-stack development as a goal and two hours of daily study time. Axios sends `PUT /api/profile`. Express verifies the JWT and passes the authenticated user ID to the [profile handler](src/routes/profile.js).
+
+The first save creates a profile. A later save updates it. A unique user ID in the profile table and Prisma's upsert keep one profile per account. This saved profile becomes input to roadmap generation. Updating the profile does not automatically regenerate an existing plan.
+
+### 3. The user uploads a resume
+
+The [upload handler](src/routes/resume.js) accepts one PDF or DOCX up to 10 MB, checks its signature and extracts text. The backend sends extracted text to a configured model for analysis. A successful analysis can include strengths, missing skills and recommendations.
+
+**What if the provider is unavailable?** A valid upload can still return 201 with `aiUnavailable: true`. The backend retains the file and extracted text. The user can retry analysis without uploading again. A document the server cannot read is rejected instead. The normal response omits the raw text and file path.
+
+### 4. The user generates a roadmap and checks off a goal
+
+The [roadmap handler](src/routes/roadmap.js) reads the profile and latest resume in parallel. A profile is required. If resume analysis is missing, the handler supplies an empty analysis object. The model proposes a plan. Prisma saves the roadmap, weeks and individual goals in one nested write. Generating again creates another plan. The read endpoint selects the latest one.
+
+Suppose the first goal is "Build an Express endpoint." Checking it sends `PATCH /api/roadmap/goals/:id` with `{"completed":true}`. Three design decisions are visible in this one click.
+
+- **Ownership** — The query follows goal → week → roadmap → authenticated owner. Another user's goal returns 404.
+- **Safe retries** — The handler changes the completion timestamp only when the status changes. Repeating the same request leaves the timestamp intact. This is idempotency.
+- **Cost and reliability** — The update runs entirely in PostgreSQL. Checking a box requires no AI call.
+
+### 5. The user asks "I have two hours tonight. What should I work on?"
+
+This is the best feature to explain how the application connects AI to real user data.
+
+1. The [chat handler](src/routes/chat.js) validates the message and loads up to 19 prior messages for this user. The new question brings the initial conversation window to 20 messages.
+2. The [model router](src/lib/modelRouter.js) sends the conversation and available tool descriptions to a configured provider. The model can request a progress lookup.
+3. The server supplies the authenticated user ID when calling the [tool executor](mcp/executor.js). The [progress tool](mcp/tools/getRoadmapProgress.js) reads the latest plan and computes progress. If three of eight goals are complete, it reports 38% after rounding and identifies the first week with unfinished goals.
+4. The model can use those pending goals to suggest a study session. The application calculates the percentage. The model writes the advice.
+5. After a valid reply arrives, Prisma saves the question and reply together in a transaction. A provider failure returns 503 and leaves no unanswered question in saved history. The database transaction starts after the external call, so it does not stay open while waiting for the model.
+
+**Where the AI features differ** — Chat lets a model request tools. Job readiness, career paths, daily planning and mock interviews use separate Gemini functions. The daily plan and interview responses have no dedicated history tables yet. Describe the current design as custom tool calling and specialized prompts. Standard MCP, vector retrieval and a coordinating multi-agent system remain future work.
+
+## Tell me about a bug you investigated
+
+> After enabling encrypted login, an existing account could no longer sign in. The browser was sending encrypted fields and the public-key endpoint worked. I checked whether the API was connected to the database containing that account. The local database had the new replay table, but the account existed only in Neon. I applied the additive migration to Neon and pointed the local API back to it. I verified that a new encrypted request reached Neon and that replaying it was rejected. A successful login with the account owner's password was still for the owner to confirm.
+
+**Lesson** — Trace the request across the browser, API configuration and database. A successful key fetch only confirms that the server can publish a key.
+
+## Interview follow-up questions
+
+| Question | Answer using this application |
+| --- | --- |
+| Why PostgreSQL? | A user owns plans, each plan contains weeks and each week contains goals. Relations let the API check ownership across those records. Transactions keep chat turns together. |
+| Why store resume analysis as JSON but goals as rows? | Analysis is usually returned as a report. Goals have individual IDs, completion states and timestamps that change independently. |
+| Why a database table for replay IDs? | Two API processes can receive the same request simultaneously. A shared unique key allows only one insert to succeed. |
+| How do you limit model costs? | Chat bounds initial history and routes apply rate limits. Tool loops still need explicit limits and the system has no measured cost savings yet. |
+| What would you improve first? | Separate the route handlers from business logic and data access. For example, keep HTTP parsing in the roadmap route and test the ownership and completion rules independently. This is planned for Phase 2. |
+| What security risks remain? | JavaScript can read local storage. Logout cannot revoke a copied token. The credential envelope only covers signup and login. HTTPS is still needed for tokens, responses and other requests. |
+
+## Technical reference and phase records
 
 **Current state** - Phase 1.1 is active locally. Vite on 5173 encrypts signup and login. Port 3000 requires encrypted submissions. Phase 2 is pending.
 
@@ -8,14 +112,14 @@ Use `npm run start:local` only for the separate local PostgreSQL database and it
 
 ## How login works in one minute
 
-1. React collects the email and password. Axios sends them to `POST /api/auth/login`.
+1. React collects the email and password. Axios sends the encrypted envelope to `POST /api/auth/login`.
 2. Express checks the rollout mode, decrypts and reserves a request ID for encrypted submissions, then validates the fields. Prisma looks up the user by trimmed email in PostgreSQL.
 3. The server calls `bcrypt.compare` to check the password against the stored salted hash.
 4. On success, the server returns a signed JWT and a limited user object.
 5. React saves the token under `token` in browser local storage. Axios sends it with later API requests.
 6. Express verifies the token and sets `req.userId`. Each protected route uses that identity to decide what the caller can access.
 
-**Three different protections are involved.** HTTPS protects data in transit.
+**How the layers fit together.** HTTPS protects data in transit.
 bcrypt protects stored passwords. A JWT signature lets the server verify who
 issued the token and whether its contents changed. None of these hides input
 from someone who controls the browser.
