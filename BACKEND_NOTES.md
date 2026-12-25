@@ -66,7 +66,7 @@ The [upload route](src/routes/resume.js) and [resume service](src/services/resum
 
 ### 4. The user generates a roadmap and checks off a goal
 
-The [roadmap service](src/services/roadmap.js) reads the profile and latest resume in parallel. A profile is required. If resume analysis is missing, the handler supplies an empty analysis object. The model proposes a plan. Prisma saves the roadmap, weeks and individual goals in one nested write. Generating again creates another plan. The read endpoint selects the latest one.
+The [roadmap service](src/services/roadmap.js) reads the profile and latest resume in parallel. A saved profile is required. If it is missing, the API returns HTTP 400 with "Complete your profile first" and the roadmap page links to Profile. If resume analysis is missing, the handler supplies an empty analysis object. The model proposes a plan. Prisma saves the roadmap, weeks and individual goals in one nested write. Generating again creates another plan. The read endpoint selects the latest one.
 
 Suppose the first goal is "Build an Express endpoint." Checking it sends `PATCH /api/roadmap/goals/:id` with `{"completed":true}`. Three design decisions are visible in this one click.
 
@@ -578,6 +578,10 @@ The existing server returned 401 for an absent account. A temporary Express inst
 - Updated src/ai/providers.js, src/lib/modelRouter.js and .env.example. The Workers AI adapter uses a fixed HTTPS origin, validated account ID, bearer token and pinned @cf/baai/bge-small-en-v1.5 model. Only Groq openai/gpt-oss-20b receives the reduced reasoning setting and increased completion budget. No schema, package or frontend contract changes. The hosted document queue was empty before enabling indexing.
 - Provider tests cover credential separation, redaction, dimensions, configuration and completion budget. The live synthetic test used loopback PostgreSQL with rollback. Real indexing, retrieval and a cited answer passed. A first roadmap attempt exhausted its completion budget. One structured result later failed validation. The latest run passed resume, roadmap, chat, readiness, skills and daily planning before Groq returned HTTP 429 during interview generation. Interview scoring, summary, career and jobs remain unverified on this configuration.
 - Manual check: open AI Mentor, expand Ask your knowledge base, upload a synthetic text file and wait for ready. Search passages should show the source. Ask documents should show a supported answer and quote when Groq has capacity. Free-tier availability depends on provider limits.
+
+### Phase 8.2 roadmap feedback fix | 2026-12-25
+
+The frontend Roadmap.jsx used a resume upload fallback for a missing profile. The screen now maps the specific profile response to a Profile link and explains that a resume is optional. Other failures retain safe messages. No API or storage changes. All 47 backend tests passed, including a mocked HTTP check for missing profile, generation without a resume and provider outage. The Chrome journey against Express and rollback-only local PostgreSQL verified the alert, link and profile save. No live generation was needed for this fix.
 
 ### Template for each future phase
 

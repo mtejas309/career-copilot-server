@@ -39,7 +39,10 @@ module.exports = async function journey(base) {
     await expect(page.getByText('Drop your resume here')).toBeVisible();
     await page.goto(site + '/dashboard/roadmap');
     await expect(page.getByText('No roadmap yet')).toBeVisible();
-    await page.goto(site + '/dashboard/profile');
+    await page.getByRole('button', { name: 'Generate Roadmap', exact: true }).click();
+    await expect(page.getByRole('alert')).toContainText('Complete your profile first');
+    await page.getByRole('link', { name: 'Go to Profile' }).click();
+    await expect(page).toHaveURL(site + '/dashboard/profile');
     await page.locator('[name=careerGoal]').fill('Database developer');
     await page.getByRole('button', { name: 'Save Profile' }).click();
     await expect(page.getByText(/Profile saved successfully/)).toBeVisible();

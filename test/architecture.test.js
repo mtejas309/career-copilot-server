@@ -142,6 +142,12 @@ test('roadmap creation keeps the authenticated owner and nested week and goal st
   prisma.profile.findUnique = async ({ where }) => ({ userId: where.userId });
   prisma.resume = { findFirst: async () => null };
   prisma.roadmap = { create: async ({ data }) => data };
+  const savedProfile = prisma.profile.findUnique;
+  prisma.profile.findUnique = async () => null;
+  const missing = await get('/api/roadmap/generate', { method: 'POST', headers });
+  assert.equal(missing.status, 400);
+  assert.deepEqual(await missing.json(), { error: 'Complete your profile first' });
+  prisma.profile.findUnique = savedProfile;
   ai.generateRoadmap = async (profile, analysis) => {
     assert.equal(profile.userId, 7);
     assert.deepEqual(analysis, {});
