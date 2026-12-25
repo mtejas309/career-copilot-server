@@ -79,6 +79,9 @@ async function run(tx) {
     const ready = await request('GET', path, 200);
     assert.equal(ready.status, 'ready');
     assert.equal(ready._count.chunks, 1);
+    if (process.argv.includes('--agents')) {
+      await require('./localAgents')({ ai, owner, other, base });
+    }
     const query = { query: 'What to practice?', documentId: doc.id };
     assert.deepEqual(await request('POST', '/search', 200, query, other), []);
     ai.embed = async () => { throw new Error('not configured'); };

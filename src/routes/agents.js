@@ -40,4 +40,11 @@ router.post('/interview/summary', agent(generateInterviewSummary, req => {
   return [questions, answers];
 }));
 
+
+const runs = require('../agents/orchestrator');
+router.post('/runs', requireAuth, aiLimit, action(req => runs.start(req.userId, req.body), 202));
+router.get('/runs', requireAuth, action(req => runs.list(req.userId)));
+router.get('/runs/:id', requireAuth, action(req => runs.get(req.userId, req.params.id)));
+router.post('/runs/:id/retry', requireAuth, aiLimit, action(req => runs.retry(req.userId, req.params.id), 202));
+
 module.exports = router;

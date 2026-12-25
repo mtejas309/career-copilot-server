@@ -27,6 +27,7 @@ model User {
   roadmaps     Roadmap[]
   chatMessages ChatMessage[]
   documents    Document[]
+  agentRuns    AgentRun[]
 
   @@index([createdAt, id])
   @@map("users")
@@ -147,4 +148,20 @@ model DocumentChunk {
 
   @@unique([documentId, position])
   @@map("document_chunks")
+}
+
+model AgentRun {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @map("user_id")
+  owner     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  request   Json
+  plan      String[]
+  steps     Json
+  status    String
+  attempt   Int      @default(1)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([userId, id])
+  @@map("agent_runs")
 }

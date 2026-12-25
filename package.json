@@ -1,6 +1,7 @@
 {
   "main": "src/index.js",
   "scripts": {
+    "test:agents:local": "node --env-file=.env.local test/localRag.js --agents",
     "test:rag:local": "node --env-file=.env.local test/localRag.js",
     "ai:check": "node scripts/check-ai.js",
     "start": "node src/index.js",

@@ -170,6 +170,18 @@ Passages + question -> model without tools -> verify source IDs and quotes
 
 **How did I evaluate it?** With controlled vectors, two of two known queries returned the expected first document. In a keyword fixture the hybrid bonus promoted the requested exact phrase. Wrong-owner, draft, wrong-model and wrong-dimension passages were excluded. Fabricated quotes and unknown source IDs were rejected. This checks the mechanics. Measuring real retrieval quality requires a live embedding model, labeled queries and a larger evaluation set.
 
+## Phase 7 interview walkthrough | How do the agents work together?
+
+Imagine I ask the API to help me study SQL tonight. Express verifies my token and takes my account ID from it. POST /api/agents/runs accepts {"task":"study","message":"Help me study SQL tonight","useDocuments":true}. I get HTTP 202 and a run ID while the server works. That distinction matters because several model calls could outlast the browser timeout. The existing dashboard still uses its original individual endpoints.
+
+1. **Routing**. [The workflow definitions](src/agents/workflows.js) map study to readiness, skills and daily planning. An explicit task wins. Auto mode matches English phrases and defaults to career advice. Interview preparation shares the first two steps and finishes with five questions. Job search turns career recommendations into an encoded LinkedIn search link. Resume analysis uses up to 16,000 characters from my latest upload and saves its result in the run only.
+2. **Evidence**. The server chooses at most four read-only MCP tools per attempt. It can still work when profile, resume analysis or roadmap reads are unavailable. With document retrieval enabled it asks for up to three matching passages from my account. A failed search fails the attempt. No matches means no document evidence. The model gets evidence as data and cannot call tools or submit applications.
+3. **Handoffs**. Suppose readiness flags SQL joins. The skill agent sees that result and proposes a two-table exercise. The planner sees both outputs and can schedule the exercise. Each response must pass a schema check before the next agent receives it. This checks structure. It cannot guarantee accurate advice.
+4. **Recovery**. [The orchestrator](src/agents/orchestrator.js) checkpoints each result in PostgreSQL. If the planner fails I can retry the same run. It reads fresh context and reuses both completed assessments. An atomic update claims the retry and an attempt number prevents a late worker from overwriting newer work. A server restart requires an explicit retry after five minutes without updates. There are three attempts total. External model calls can repeat if the process crashes before saving.
+5. **Memory and privacy**. To ask for a shorter plan I send the completed run ID as parentId with task study. The server checks ownership for up to three earlier turns and passes their messages and the first 2,000 characters of each final result. Requests and outputs remain in agent_runs and may contain personal information. Logs include step, run ID, timing and outcome. The run does not separately copy source files or retrieved passages, though generated text can repeat them.
+
+I chose explicit plans because each path has at most three sequential steps. LangGraph.js would be worth reconsidering for branching workflows with repeated decisions or long-running approvals.
+
 ## Phase 6 interview walkthrough | How does a model use my data?
 
 > Suppose I ask what is left on my roadmap. The model can request a progress lookup. Express already knows who I am from my JWT. An internal MCP server runs the approved read for my account, checks the returned fields and passes that result back through an MCP client. The model can then suggest a next step. It never receives database credentials.
@@ -489,6 +501,13 @@ Applied only the six-index migration. PostgreSQL reported all six indexes valid 
 - Strict input and output contracts, scoped discovery, timeouts and safe logs. No new HTTP routes, migrations or frontend changes. Both databases current at five migrations.
 - 40 automated tests passed. Real in-memory protocol tests covered handshake, discovery, concurrent isolation, unknown tools, invalid inputs and outputs, exception handling and timeouts. Model calls were simulated. A separate rollback-only PostgreSQL test covered all six tools with two accounts and simulated embeddings.
 - Manual check: run npm run test:rag:local and confirm the final rollback message. With a configured model and saved roadmap, ask about pending goals, look for a successful mcp.tool event and compare the result with the roadmap. Live model selection is unverified. Interview history, jobs and saved study plans still need backing features.
+
+### Phase 7 - Multi-agent orchestration | 2026-12-25
+
+- Connected independent agents through src/agents, added authenticated routes in src/routes/agents.js and documented them in src/openapi.js. Migration 20261225010000_agent_runs adds owner-linked history and an index on both local and hosted PostgreSQL. No new packages.
+- With a configured provider, send the study example above. Poll GET /api/agents/runs/{id} until completed or failed. Expect three successful steps for study. GET /api/agents/runs returns up to 30 summaries. POST /api/agents/runs/{id}/retry resumes eligible runs. A different account receives 404. Without chat configuration creation returns 503.
+- Reviewed frontend src/api/agents.js. A future workflow screen must submit the request, poll and render the last validated output, retain parentId for follow-ups and offer retry on failure. Live vacancy feeds and an automatic background queue remain pending.
+- npm test covers routing and validation. npm run test:agents:local exercises real HTTP, MCP and PostgreSQL with synthetic records rolled back and simulated model and embedding responses. Live provider behavior remains unverified.
 
 ### Template for each future phase
 

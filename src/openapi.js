@@ -88,6 +88,20 @@ function openapi(mode) {
   add('post', '/api/chat/message', 'Send a career coaching question', object({ ...message, provider: string }),
     { body: object({ content: { ...string, maxLength: 10000 } }), errors: [400, 503] });
 
+  const summaryFields = { id: integer, plan: array(string), status: string, attempt: integer, updatedAt: date };
+  const run = object({ ...summaryFields, userId: integer, createdAt: date, request: object({}),
+    steps: array(object({ step: string, durationMs: integer, attempt: integer, provider: string,
+      output: object({}), error: string }, ['step', 'durationMs', 'attempt'])) });
+  add('post', '/api/agents/runs', 'Start a workflow and poll by ID', run, {
+    status: 202, errors: [400, 404, 409, 503], body: object({
+      task: { ...string, enum: ['auto','resume','career','skills','study','readiness','jobs','interview'] },
+      message: { ...string, minLength: 1, maxLength: 2000 }, parentId: integer, useDocuments: boolean,
+    }, ['message']),
+  });
+  add('get', '/api/agents/runs', 'Latest 30 workflow summaries', array(object(summaryFields)));
+  add('get', '/api/agents/runs/{id}', 'Read workflow checkpoints', run, { errors: [400, 404] });
+  add('post', '/api/agents/runs/{id}/retry', 'Resume failed or stalled workflow', run,
+    { status: 202, errors: [400, 404, 409, 503] });
   add('get', '/api/agents/providers', 'Configured capabilities, no upstream call', object({
     chatEnabled: boolean, embeddingsEnabled: boolean,
     providers: array(object({ name: string, chat: boolean, embeddings: boolean })),
