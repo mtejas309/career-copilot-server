@@ -128,7 +128,7 @@ This is the best feature to explain how the application connects AI to real user
 
 ## Technical reference and phase records
 
-**Current state** - The API runs locally. Vite on 5173 encrypts signup and login. Port 3000 requires encrypted submissions. Database indexes are installed on local PostgreSQL only.
+**Current state** - The API runs locally. Vite on 5173 encrypts signup and login. Port 3000 requires encrypted submissions. Database indexes are installed on both local PostgreSQL and Neon.
 
 Restart the Neon-backed API with `npm run dev` or `npm start`. The ignored `.env` holds its connection and separate RSA key. `BIND_LOOPBACK=true` restricts the listener to this computer. Keep private keys out of frontend settings and Git.
 
@@ -399,10 +399,14 @@ The local-only database did not contain the original account. Applied only the r
 
 **Why this index?** The coach needs the newest 19 messages for one user. A B-tree on user ID, time and ID lets PostgreSQL scan that user's range backward and stop early. In one local EXPLAIN ANALYZE exercise on 100000 temporary synthetic rows with 100 users, execution went from 5.218 ms (scan and sort) to 0.055 ms (backward index-only scan). The exercise selected three indexed columns. Full message reads and hosted latency will differ.
 
-- [Migration](prisma/migrations/20261224010000_read_indexes/migration.sql) adds six indexes supporting user ordering, per-user chat, resumes, plans and parent-child joins. Added indexes consume space and increase write cost. Local migrations 4/4 current. Neon rollout pending. Schedule ordinary index builds during low traffic because writes can wait.
+- [Migration](prisma/migrations/20261224010000_read_indexes/migration.sql) adds six indexes supporting user ordering, per-user chat, resumes, plans and parent-child joins. Added indexes consume space and increase write cost. Local PostgreSQL and Neon both have all four migrations. Schedule ordinary index builds during low traffic because writes can wait.
 - Kept unique email, one profile per user and unique replay ID. Repeated messages and separate roadmap generations are legitimate. Existing nested roadmap writes and paired chat transactions protect related rows. Ownership follows each parent relation. Cascades remove dependent records on deletion, so no new delete behavior was introduced. Admin counts and nested Prisma includes avoid per-row application queries.
 - The shared Prisma adapter bounds connections per process with DB_POOL_MAX (default 10), a 10-second connect timeout and 30-second idle timeout. Budget across replicas.
 - 21 tests passed. Real local PostgreSQL checked both auth modes and page two of a tied timestamp pair. Synthetic account, profile and messages remain local. No live AI calls.
+
+### Phase 3 verification on Neon | 2026-12-25
+
+Applied only the six-index migration. PostgreSQL reported all six indexes valid and ready. Prisma schema validation passed, Neon migration status was current and all 21 regression tests passed. The earlier synthetic timings remain local measurements. To verify manually, sign in, request GET /api/chat/history?page=1&limit=10 and expect an array with at most ten messages from the signed-in account. A limit of 101 should return 400.
 
 ### Template for each future phase
 
