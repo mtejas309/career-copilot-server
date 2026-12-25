@@ -525,7 +525,7 @@ Applied only the six-index migration. PostgreSQL reported all six indexes valid 
 
 - Added src/routes/career.js and src/services/career.js. Registered the API in src/index.js and src/openapi.js. Extended the existing interview summary contract with optional save and role. The sibling frontend uses src/api/career.js from Jobs, Daily Study Plan, reminders and Mock Interview. Browser-only history is preserved separately.
 - POST /api/career/search filters public vacancies. GET /api/career/analytics summarizes personal records. GET and POST applications, matches and plans under /api/career handle saved records. GET interviews returns up to 50 summaries. PATCH applications/{id} and plans/{id} change stage, completion or reminder. DELETE on each record type checks ownership. Match and plan histories display the latest 20 and 30 respectively.
-- Migration 20261225020000_career adds applications, study_plans, interview_records and resume_matches. Applied to local PostgreSQL with no remaining schema difference. Hosted migration pending because Neon rejected database authentication. Apply with prisma migrate deploy once the connection is restored. No dependencies added.
+- Migration 20261225020000_career adds applications, study_plans, interview_records and resume_matches. Applied to local PostgreSQL with no remaining schema difference. The hosted connection was restored later on 2026-12-25. All seven migrations are now recorded. No dependencies added.
 - Backend suite passed 44 tests. npm run test:career:local exercised two-account authorization, validation, summary consent and analytics with real PostgreSQL, then rolled back fixtures. npm run test:career:browser used Chrome against the running sibling frontend and a temporary Express server with the same isolated test database. AI outputs were simulated. The public job search independently returned real openings from all three boards. Live AI generation remains unverified.
 - Manual checks after database setup: search Engineer, track a listing, change the stage and reload. Try the 40/100 sample above. With AI enabled, generate a daily plan, mark a block complete and reopen it. Opt in to an interview summary and check that its score appears after reload.
 
@@ -534,6 +534,12 @@ Applied only the six-index migration. PostgreSQL reported all six indexes valid 
 Express 5 passes listener errors to the startup callback. The previous callback ignored them, so two watch processes could both print server.started even though only one served requests. The callback in src/index.js now reports server.listen_failed and exits with a failure code before starting the document worker when binding fails. The active listener continues serving requests. No API, frontend or database changes.
 
 Manual check: start a second instance on the same address and port. Expect EADDRINUSE and no success message from the second instance. GET /health on the first should still return HTTP 200. This checks HTTP availability only.
+
+### Phase 8 hosted connection recovery | 2026-12-25
+
+A failed database connection prevented the encrypted login middleware from reserving request IDs before password verification. After the connection was corrected, the production schema had the initial tables and role column but an empty migration ledger. A read-only comparison verified both existing migrations before baselining them. The five remaining migrations were deployed using the direct endpoint. No frontend contract changed.
+
+The existing server returned 401 for an absent account. A temporary Express instance using the frontend encryption helper and a rollback-only hosted database transaction returned 201 for signup and 200 for login, session verification and all five career read routes. The original user count was preserved. To check manually, sign in with an existing account or register a new one, then open Jobs and Progress. Live AI generation remains unverified.
 
 ### Template for each future phase
 
