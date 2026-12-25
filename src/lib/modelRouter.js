@@ -66,7 +66,8 @@ function createRouter(env = process.env, dependencies = {}) {
     if (typeof input !== 'string' || !input.trim() || input.length > 32000) throw new ProviderError('invalid_input');
     const result = await adapter(provider, settings, dependencies).embed(input);
     const vector = result.data?.[0]?.embedding;
-    if (!Array.isArray(vector) || !vector.length || !vector.every(Number.isFinite)) {
+    if (!Array.isArray(vector) || !vector.length || !vector.every(Number.isFinite) ||
+        (provider.dimensions && (vector.length !== provider.dimensions || !vector.some(n => n !== 0)))) {
       throw new ProviderError('invalid_embedding');
     }
     return { vector, provider: provider.name, model: settings.embeddingModel };
@@ -77,6 +78,10 @@ function createRouter(env = process.env, dependencies = {}) {
       const enabled = settings.providers.filter(p => p.chat || p.embeddings);
       return Promise.all(enabled.map(async p => {
         try {
+          if (p.name === 'cloudflare') {
+            await embed('Embedding connectivity check');
+            return { name: p.name, reachable: true, chatListed: false, embeddingVerified: true };
+          }
           const models = await adapter(p, settings, dependencies).models();
           const listed = id => models.data.some(model => model.id === id);
           return { name: p.name, reachable: true, chatListed: p.chat && listed(p.model),

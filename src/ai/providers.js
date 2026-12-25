@@ -12,8 +12,14 @@ function config(env) {
   const order = (env.AI_PROVIDERS ?? 'gemini,openrouter,groq,ollama').split(',').map(s => s.trim()).filter(Boolean);
   const embedding = env.AI_EMBEDDING_PROVIDER?.trim();
   const embeddingModel = env.AI_EMBEDDING_MODEL?.trim();
+  const cloudflare = embedding === 'cloudflare';
+  const account = env.CLOUDFLARE_ACCOUNT_ID?.trim();
+  if (cloudflare && (!/^[0-9a-f]{32}$/i.test(account || '') || !env.CLOUDFLARE_API_TOKEN?.trim() ||
+      embeddingModel !== '@cf/baai/bge-small-en-v1.5')) {
+    throw new Error('Invalid Cloudflare embedding configuration');
+  }
   if (order.some(name => !Object.hasOwn(definitions, name)) || new Set(order).size !== order.length ||
-      !!embedding !== !!embeddingModel || (embedding && (!Object.hasOwn(definitions, embedding) || embedding === 'groq'))) {
+      !!embedding !== !!embeddingModel || (embedding && !cloudflare && (!Object.hasOwn(definitions, embedding) || embedding === 'groq'))) {
     throw new Error('Invalid AI provider configuration');
   }
   function limit(key, fallback, min, max) {
@@ -28,6 +34,11 @@ function config(env) {
     const enabled = name === 'ollama' || Boolean(key);
     return { name, url, key, model, chat: enabled && !!model && order.includes(name),
       embeddings: enabled && name === embedding };
+  });
+  if (cloudflare) providers.push({
+    name: 'cloudflare', chat: false, embeddings: true, dimensions: 384,
+    url: 'https://api.cloudflare.com/client/v4/accounts/' + account + '/ai/v1',
+    key: env.CLOUDFLARE_API_TOKEN.trim(),
   });
   return {
     providers, chat: order.map(name => providers.find(p => p.name === name)).filter(p => p.chat),
@@ -92,8 +103,10 @@ function adapter(provider, settings, { request = fetch, log = data => console.lo
       }
     }
   }
+  const options = provider.name === 'groq' && provider.model === 'openai/gpt-oss-20b'
+    ? { reasoning_effort: 'low', max_completion_tokens: 4096 } : {};
   return {
-    chat: (messages, tools, deadline) => post('/chat/completions', { model: provider.model, messages, tools }, deadline),
+    chat: (messages, tools, deadline) => post('/chat/completions', { model: provider.model, messages, tools, ...options }, deadline),
     embed: input => post('/embeddings', { model: settings.embeddingModel, input }, Date.now() + 70000),
     models: () => send('/models', undefined, 1, Date.now() + 5000),
   };

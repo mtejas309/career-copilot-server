@@ -27,14 +27,6 @@ async function run(tx) {
   } });
   const profile = { careerGoal: 'Database developer', skills: ['SQL'], interests: [], dailyStudyHours: 1 };
   await tx.profile.create({ data: { ...profile, userId } });
-  const rawText = 'Junior database developer. Skills SQL. Built a library database project.';
-  const analysis = await generate('resume', rawText);
-  await tx.resume.create({ data: { userId, rawText, analysisJson: analysis } });
-  await generate('roadmap', profile, analysis);
-  const reply = await chatReply(userId, [{ role: 'user', content: 'Check my profile and suggest a study goal.' }]);
-  assert.ok(reply.reply);
-  console.log('Resume, roadmap and chat passed');
-
   const doc = await require('../src/rag/documents').save(userId, {
     originalname: 'practice.txt', buffer: Buffer.from('The weekly SQL practice goal is to write five joins.'),
   });
@@ -43,6 +35,14 @@ async function run(tx) {
   const answer = await require('../src/rag/search').ask(userId, { query: message, documentId: doc.id });
   assert.ok(answer.sources.some(source => source.documentId === doc.id));
   console.log('Embedding, retrieval and grounded answer passed');
+
+  const rawText = 'Junior database developer. Skills SQL. Built a library database project.';
+  const analysis = await generate('resume', rawText);
+  await tx.resume.create({ data: { userId, rawText, analysisJson: analysis } });
+  await generate('roadmap', profile, analysis);
+  const reply = await chatReply(userId, [{ role: 'user', content: 'Check my profile and suggest a study goal.' }]);
+  assert.ok(reply.reply);
+  console.log('Resume, roadmap and chat passed');
 
   const data = await context(userId, { message, useDocuments: true }, ['readiness']);
   const previous = {};
@@ -61,7 +61,7 @@ async function run(tx) {
 
 db.$transaction(run, { timeout: 1200000 }).catch(error => {
   if (error !== rollback) {
-    console.error('Live check failed', error.name);
+    console.error('Live check failed', error.name, error.code);
     process.exitCode = 1;
   }
 }).finally(() => db.$disconnect());

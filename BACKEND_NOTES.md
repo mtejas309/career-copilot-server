@@ -170,6 +170,14 @@ Passages + question -> model without tools -> verify source IDs and quotes
 
 **How did I evaluate it?** With controlled vectors, two of two known queries returned the expected first document. In a keyword fixture the hybrid bonus promoted the requested exact phrase. Wrong-owner, draft, wrong-model and wrong-dimension passages were excluded. Fabricated quotes and unknown source IDs were rejected. This checks the mechanics. Measuring real retrieval quality requires a live embedding model, labeled queries and a larger evaluation set.
 
+## Phase 8.2 interview walkthrough | How does document search work with two providers?
+
+I upload a study note in AI Mentor. Express checks ownership and parses the file. The worker splits it into passages and sends each passage to Cloudflare Workers AI using the [OpenAI-compatible embeddings endpoint](https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/). The BGE small English model returns 384 numbers per passage. The router rejects wrong dimensions and invalid vectors. PostgreSQL stores the embedding with its provider, model and source revision.
+
+When I ask a question, Cloudflare embeds the question using the same model. Search limits candidates to my account and matching embedding space before ranking them. Groq receives the question and matching text to generate an answer. The server checks quoted evidence against the retrieved passages before displaying sources. The embedding service sees the uploaded text, so use synthetic documents in demos. With Groq rate limited, Search passages can still retrieve evidence independently.
+
+The server's private configuration selects groq alone for chat and cloudflare for embeddings. The credentials stay on the backend. GET /api/agents/providers reports configured capabilities. The frontend KnowledgeBase panel already uses these flags. Running npm run ai:check makes a small embedding request and checks the Groq model list. This consumes some Cloudflare quota and cannot guarantee remaining Groq generation capacity.
+
 ## Phase 8.1 interview walkthrough | What does a new account see?
 
 When someone signs up, React opens the dashboard and asks Express for the latest roadmap. The JWT supplies the account ID. Prisma searches only that user's records. If no roadmap exists, the API returns HTTP 200 with JSON null. React then asks for the latest resume analysis. With neither record, the dashboard offers Upload resume. Creating an account no longer produces red 404 entries for these normal requests.
@@ -564,6 +572,12 @@ The existing server returned 401 for an absent account. A temporary Express inst
 - npm run test:ai:live is an opt-in, potentially billable synthetic provider check using loopback PostgreSQL. It stopped at configuration preflight. Configure AI_PROVIDERS, the matching provider key or local model, AI_EMBEDDING_PROVIDER and AI_EMBEDDING_MODEL in the ignored .env.local. The provider listing alone cannot verify generation.
 - A Neon development branch remains pending management access. Prefer a schema-only development branch to avoid copying production users. Check the empty migration ledger against the actual schema before baselining on that branch. Keep local rollback tests on loopback. No hosted database or credential changes were made in this phase.
 - Manual check: on an empty account visit Dashboard, Resume Analysis and Roadmap. Expect HTTP 200 with JSON null for both optional reads and no analysis retry prompt. With a saved, unprocessed resume, expect a retry option instead.
+
+### Phase 8.2 - Cloudflare embeddings and Groq chat | 2026-12-25
+
+- Updated src/ai/providers.js, src/lib/modelRouter.js and .env.example. The Workers AI adapter uses a fixed HTTPS origin, validated account ID, bearer token and pinned @cf/baai/bge-small-en-v1.5 model. Only Groq openai/gpt-oss-20b receives the reduced reasoning setting and increased completion budget. No schema, package or frontend contract changes. The hosted document queue was empty before enabling indexing.
+- Provider tests cover credential separation, redaction, dimensions, configuration and completion budget. The live synthetic test used loopback PostgreSQL with rollback. Real indexing, retrieval and a cited answer passed. A first roadmap attempt exhausted its completion budget. One structured result later failed validation. The latest run passed resume, roadmap, chat, readiness, skills and daily planning before Groq returned HTTP 429 during interview generation. Interview scoring, summary, career and jobs remain unverified on this configuration.
+- Manual check: open AI Mentor, expand Ask your knowledge base, upload a synthetic text file and wait for ready. Search passages should show the source. Ask documents should show a supported answer and quote when Groq has capacity. Free-tier availability depends on provider limits.
 
 ### Template for each future phase
 

@@ -162,3 +162,43 @@ test('model discovery reports failed connections and embeddings never switch mod
   await assert.rejects(ai.embed('hello'), { code: 'network' });
   assert.deepEqual(hosts, ['generativelanguage.googleapis.com']);
 });
+
+test('Workers AI sends only embeddings to the account endpoint and validates pinned BGE dimensions', async () => {
+  const account = 'a'.repeat(32);
+  const model = '@cf/baai/bge-small-en-v1.5';
+  const env = { AI_PROVIDERS: 'groq', GROQ_API_KEY: 'test-chat', AI_EMBEDDING_PROVIDER: 'cloudflare',
+    AI_EMBEDDING_MODEL: model, CLOUDFLARE_ACCOUNT_ID: account, CLOUDFLARE_API_TOKEN: key };
+  const logs = [];
+  let vector = Array(384).fill(0.1);
+  const ai = createRouter(env, { log: record => logs.push(record), request: async (url, options) => {
+    if (url.includes('api.groq.com')) {
+      assert.equal(options.headers.Authorization, 'Bearer test-chat');
+      return ok();
+    }
+    assert.equal(url, 'https://api.cloudflare.com/client/v4/accounts/' + account + '/ai/v1/embeddings');
+    assert.equal(options.headers.Authorization, 'Bearer ' + key);
+    assert.equal(options.redirect, 'error');
+    assert.deepEqual(JSON.parse(options.body), { model, input: 'fixture text' });
+    return Response.json({ data: [{ embedding: vector }] });
+  } });
+  assert.equal((await ai.generateText('fixture text')).provider, 'groq');
+  assert.deepEqual(await ai.embed('fixture text'), { provider: 'cloudflare', model, vector });
+  for (vector of [[1], Array(384).fill(0), Array(384).fill(null)]) {
+    await assert.rejects(ai.embed('fixture text'), { code: 'invalid_embedding' });
+  }
+  const visible = JSON.stringify([ai.status(), logs]);
+  for (const secret of [key, account, 'fixture text']) assert.ok(!visible.includes(secret));
+  for (const invalid of [{ CLOUDFLARE_ACCOUNT_ID: '../invalid' }, { CLOUDFLARE_API_TOKEN: '' },
+    { AI_PROVIDERS: 'cloudflare' }, { AI_EMBEDDING_MODEL: 'other' }]) {
+    assert.throws(() => createRouter({ ...env, ...invalid }));
+  }
+});
+
+test('Groq OSS chat uses a larger structured response budget and bounded reasoning', async () => {
+  let sent;
+  const ai = createRouter({ AI_PROVIDERS: 'groq', GROQ_API_KEY: key, GROQ_CHAT_MODEL: 'openai/gpt-oss-20b' },
+    { log, request: async (_, options) => { sent = JSON.parse(options.body); return ok(); } });
+  await ai.generateText('fixture');
+  assert.equal(sent.reasoning_effort, 'low');
+  assert.equal(sent.max_completion_tokens, 4096);
+});
