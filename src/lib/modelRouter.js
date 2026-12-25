@@ -18,8 +18,8 @@ function createRouter(env = process.env, dependencies = {}) {
   async function complete(initial, declarations = [], execute, userId) {
     const deadline = Date.now() + 70000;
     const allowed = new Set(declarations.map(d => d.name));
-    const tools = declarations.length ? declarations.map(({ name, description }) => ({
-      type: 'function', function: { name, description, parameters: { type: 'object', properties: {} } },
+    const tools = declarations.length ? declarations.map(({ name, description, parameters }) => ({
+      type: 'function', function: { name, description, parameters: parameters ?? { type: 'object', properties: {} } },
     })) : undefined;
     for (const { name, api } of providers) {
       const messages = [...initial];
@@ -45,8 +45,10 @@ function createRouter(env = process.env, dependencies = {}) {
               throw new ProviderError('invalid_tool');
             }
             calls++;
-            // These four read-only tools need only the authenticated identity.
-            const content = JSON.stringify(await execute(tool, { userId }));
+            let args;
+            try { args = JSON.parse(call.function.arguments ?? '{}'); }
+            catch { throw new ProviderError('invalid_tool'); }
+            const content = JSON.stringify(await execute(tool, args));
             messages.push({ role: 'tool', tool_call_id: call.id,
               content: content.length <= 8000 ? content : '{"error":"Tool result too large"}' });
           }

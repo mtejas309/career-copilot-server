@@ -84,7 +84,7 @@ This is the best feature to explain how the application connects AI to real user
 4. The model can use those pending goals to suggest a study session. The application calculates the percentage. The model writes the advice.
 5. After a valid reply arrives, Prisma saves the question and reply together in a transaction. A provider failure returns 503 and leaves no unanswered question in saved history. The database transaction starts after the external call, so it does not stay open while waiting for the model.
 
-**Where the AI features differ** — Chat lets a model request tools. Job readiness, career paths, daily planning and mock interviews assemble their own context and use the same provider router. The daily plan and interview responses have no dedicated history tables yet. Describe the current design as custom tool calling and specialized prompts. Document retrieval has its own endpoint. Standard MCP and a coordinating multi-agent system remain future work.
+**Where the AI features differ** — Chat lets a model request tools. Job readiness, career paths, daily planning and mock interviews assemble their own context and use the same provider router. The daily plan and interview responses have no dedicated history tables yet. The tools use MCP and the agents have specialized prompts. Document retrieval has its own endpoint. Coordinated multi-agent workflows remain future work.
 
 ## Tell me about a bug you investigated
 
@@ -169,6 +169,20 @@ Passages + question -> model without tools -> verify source IDs and quotes
 **Why exact search?** The [migration](prisma/migrations/20261225000000_document_retrieval/migration.sql) stores variable-length float32 arrays. On Neon the scoring function casts arrays to pgvector vectors for cosine distance. The local PostgreSQL installation lacks the extension and uses SQL arithmetic. This avoids a hard-coded dimension. Exact ranking scans eligible chunks. A larger dataset would justify measuring fixed dimensions and approximate indexing. There is no approximate vector index today.
 
 **How did I evaluate it?** With controlled vectors, two of two known queries returned the expected first document. In a keyword fixture the hybrid bonus promoted the requested exact phrase. Wrong-owner, draft, wrong-model and wrong-dimension passages were excluded. Fabricated quotes and unknown source IDs were rejected. This checks the mechanics. Measuring real retrieval quality requires a live embedding model, labeled queries and a larger evaluation set.
+
+## Phase 6 interview walkthrough | How does a model use my data?
+
+> Suppose I ask what is left on my roadmap. The model can request a progress lookup. Express already knows who I am from my JWT. An internal MCP server runs the approved read for my account, checks the returned fields and passes that result back through an MCP client. The model can then suggest a next step. It never receives database credentials.
+
+1. The [chat service](src/lib/ai.js) opens a session. The [server](mcp/server.js) captures the owner ID and registers five coaching tools. A specialized agent can request a smaller subset.
+2. The [client](mcp/executor.js) initializes the connection and discovers tool descriptions and input schemas with tools/list. The [model router](src/lib/modelRouter.js) translates those descriptions into the provider's function-call format.
+3. If the model requests getRoadmapProgress, the client checks the arguments and sends tools/call. Strict schemas reject extra fields, including an attempted userId override. The server checks the output shape before returning structured data.
+4. The progress tool loads the most recent plan for the session owner. The model receives the result, not unrestricted SQL access. The client and server close in a finally block even if generation fails.
+5. Document search gets its own one-tool session. This keeps private passages outside the ordinary chat tool list. The document answer route still verifies source excerpts independently.
+
+**Why in-memory transport?** The backend owns both ends and already authenticated the HTTP request. Per-operation sessions avoid a second listener and a shared mutable current user. The trade-off is initialization overhead and no external desktop client access.
+
+**MCP, RAG and orchestration** solve different problems. MCP defines discovery and invocation. RAG selects evidence for answers. Orchestration would choose and coordinate agents across multiple steps. The current app has the first two.
 
 ## Technical reference and phase records
 
@@ -366,7 +380,7 @@ on the first save and updates it on subsequent saves.
 | Idempotency | A goal PATCH takes an explicit `completed` boolean. Repeating the same update preserves its completion time. | [Roadmap routes](src/routes/roadmap.js) |
 | Transactions | Chat saves the question and reply together after successful inference. A failed AI call leaves no unmatched question. | [Chat routes](src/routes/chat.js) |
 | Provider fallback | The router skips missing keys and tries the next configured provider on rate limits. Chat and structured tasks follow the configured provider order. | [Model router](src/lib/modelRouter.js) |
-| Tool calling | The model can request profile, resume, roadmap or chat summaries. The router supplies the authenticated user ID. This is a custom executor. Standard MCP and RAG remain pending. | [Executor](mcp/executor.js) |
+| Tool calling | The model can request profile, resume, roadmap or chat summaries. The internal MCP server binds identity from the authenticated operation. Knowledge search runs separately from ordinary chat. | [Executor](mcp/executor.js) |
 | Specialized agents | Job readiness, daily planning, career paths and mock interviews share one provider service. The routes return 503 when no chat model is configured. | [Agent routes](src/routes/agents.js) |
 
 ## 7. Verify the flow yourself
@@ -468,6 +482,13 @@ Applied only the six-index migration. PostgreSQL reported all six indexes valid 
 - 36 automated tests passed, including actual PDF, DOCX and TXT parsing, isolated pgvector ranking and citation validation. Local PostgreSQL HTTP tests exercised ownership, duplicate handling, failed jobs, retry, replacement during indexing and cascading deletion with controlled AI responses. Fixtures were rolled back.
 - Manual check: upload a disposable text file, inspect status and verify duplicate rejection. Without an embedding model it remains queued. With embeddings and chat installed, ask a question and compare each quote to the file.
 - Pending live model evaluation and a frontend document interface. Worker threads and limits reduce upload risk but do not provide malware detection or a full process sandbox.
+
+### Phase 6 - Model Context Protocol | 2026-12-25
+
+- Installed official MCP server and client packages 2.6.0 and Zod 4.6.7. Migrated chat and four agent context readers to the SDK. Added getSkillGaps and connected the existing document search API to searchKnowledgeBase.
+- Strict input and output contracts, scoped discovery, timeouts and safe logs. No new HTTP routes, migrations or frontend changes. Both databases current at five migrations.
+- 40 automated tests passed. Real in-memory protocol tests covered handshake, discovery, concurrent isolation, unknown tools, invalid inputs and outputs, exception handling and timeouts. Model calls were simulated. A separate rollback-only PostgreSQL test covered all six tools with two accounts and simulated embeddings.
+- Manual check: run npm run test:rag:local and confirm the final rollback message. With a configured model and saved roadmap, ask about pending goals, look for a successful mcp.tool event and compare the result with the roadmap. Live model selection is unverified. Interview history, jobs and saved study plans still need backing features.
 
 ### Template for each future phase
 

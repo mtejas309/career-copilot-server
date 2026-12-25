@@ -16,7 +16,7 @@ const history = [{ role: 'user', content: 'test' }];
 const declarations = [{ name: 'getUserProfile', description: 'Profile' }];
 const call = (name = 'getUserProfile') => Response.json({ choices: [{ message: {
   role: 'assistant', tool_calls: [{ id: 'call-1', type: 'function',
-    function: { name, arguments: '{"userId":999}' } }],
+    function: { name, arguments: '{}' } }],
 } }] });
 
 test('disabled configuration makes no network request, rejects invalid choices and requires explicit OpenAI opt-in', async () => {
@@ -87,7 +87,7 @@ test('timeout aborts a stalled request and prevents unbounded retries', async ()
   await assert.rejects(ai.generateText('test'), { code: 'exhausted' });
 });
 
-test('tool context is bounded, authenticated identity wins and only known tools execute', async () => {
+test('tool context is bounded, identity stays outside tool arguments and only known tools execute', async () => {
   const messages = [...Array.from({ length: 30 }, () => ({ role: 'user', content: 'x'.repeat(5000) })), ...history];
   const seen = [];
   const ai = createRouter({ GROQ_API_KEY: key, AI_CONTEXT_CHARS: '10000' }, { log, request: async (_, options) => {
@@ -96,7 +96,7 @@ test('tool context is bounded, authenticated identity wins and only known tools 
   } });
   const result = await ai.generateWithTools(messages, 'system', declarations, async (name, args) => {
     assert.equal(name, 'getUserProfile');
-    assert.deepEqual(args, { userId: 7 });
+    assert.deepEqual(args, {});
     return { skills: ['React'] };
   }, 7);
   assert.equal(result.text, 'answer');

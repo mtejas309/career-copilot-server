@@ -1,15 +1,11 @@
 // Agent: Job Readiness
 // Evaluates if the user is ready to apply for jobs based on profile, resume, and roadmap
 const { generate } = require('../../src/ai/structured');
-const { getUserProfile } = require('../tools/getUserProfile');
-const { getResumeAnalysis } = require('../tools/getResumeAnalysis');
-const { getRoadmapProgress } = require('../tools/getRoadmapProgress');
+const { readTools } = require('../executor');
 
 async function jobReadinessAgent(userId) {
-  const [profile, resume, roadmap] = await Promise.all([
-    getUserProfile({ userId }),
-    getResumeAnalysis({ userId }),
-    getRoadmapProgress({ userId }),
+  const [profile, resume, roadmap] = await readTools(userId, [
+    'getUserProfile', 'getResumeAnalysis', 'getRoadmapProgress',
   ]);
 
   return generate('readiness', profile, resume, roadmap);

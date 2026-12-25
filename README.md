@@ -16,7 +16,7 @@ A Node.js + Express REST API powering an AI-driven career coaching platform. Fea
 | File Uploads | Multer |
 | Resume Parsing | pdf-parse + mammoth |
 | AI | Gemini, OpenRouter, Groq, OpenAI and local Ollama |
-| AI Architecture | Custom MCP-style tool executor |
+| AI Architecture | Official MCP SDK with in-memory transport |
 
 ---
 
@@ -41,7 +41,7 @@ A Node.js + Express REST API powering an AI-driven career coaching platform. Fea
 | [src/services](src/services) | Authentication, document processing, chat and roadmap workflows |
 | [src/repositories](src/repositories) | Prisma queries for API routes and transactional chat writes |
 | [src/lib](src/lib) | Prisma client, AI routing, credential envelopes, HTTP and validation helpers |
-| [mcp](mcp) | Custom tool executor and specialized agents |
+| [mcp](mcp) | MCP server, client, tool registry and specialized agents |
 | [prisma/schema.prisma](prisma/schema.prisma) | Ten application tables, including replay protection |
 
 Follow a complete login or coaching request in [the application walkthrough](BACKEND_NOTES.md).
@@ -137,26 +137,34 @@ npm run test:rag:local against a migrated loopback database for HTTP and
 Prisma checks in a rolled-back transaction. The simulated provider failure
 deliberately produces one rag.index_failed event.
 
-## Custom tool architecture
+## MCP tool architecture
 
-The model can request tools. A custom in-process executor supplies user-scoped results. Standard MCP transport is planned for a later phase.
+The [official MCP SDK](https://github.com/modelcontextprotocol/typescript-sdk) connects
+an internal [client](mcp/executor.js) to a [server](mcp/server.js) for each operation.
+Both ends live inside Express. No MCP port or standalone public endpoint is exposed.
+The API verifies the JWT before creating a session. The server binds the account
+to the session and exposes only the requested subset of [read-only tools](mcp/registry.js).
 
-```
-User message
-     ↓
-The configured model decides required tools
-     ↓
-MCP executor runs tools
-     ↓
-getUserProfile()        → skills, career goal
-getResumeAnalysis()     → strengths, skill gaps
-getRoadmapProgress()    → completed %, pending goals
-getChatHistorySummary() → recent topics, questions
-     ↓
-The configured model generates personalized response
-```
+| Tool | Scope and output |
+| --- | --- |
+| getUserProfile | Coaching and agents. Skills, goal and preferences |
+| getResumeAnalysis | Coaching and agents. Latest analysis, excluding file path and raw text |
+| getSkillGaps | Coaching. Missing skills from the latest analysis |
+| getRoadmapProgress | Coaching and agents. Current plan, completed and pending goals |
+| getChatHistorySummary | Coaching and daily planning. Topics and recent questions |
+| searchKnowledgeBase | Authenticated POST /api/documents/search only. Ranked document passages |
 
----
+Ordinary chat has no document search capability. The separate document answer
+route retains its isolated retrieval and citation checks. The model can request
+at most four tools per chat turn. A failed read returns a safe error to the caller.
+Execution logs contain the tool name, outcome and elapsed milliseconds.
+The 10-second read timeout (71 seconds for document retrieval) bounds the
+wait for results. An in-flight Prisma query may continue after timeout.
+
+Run `node --test test/mcp.test.js` for SDK protocol tests and
+`npm run test:rag:local` for six tools against a migrated loopback database
+with simulated embeddings. The test transaction rolls back. The isolation and
+retry checks intentionally produce some failed tool events.
 
 ## Getting Started
 

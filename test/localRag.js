@@ -26,6 +26,24 @@ async function run(tx) {
   ai.embed = encode;
   ai.generateGrounded = async () => ({ provider: 'fixture',
     text: JSON.stringify({ answer: 'Review SQL', citations: [{ id: 1, quote: 'SQL' }] }) });
+  const { readTools } = require('../mcp/executor');
+  const { chatTools } = require('../mcp/registry');
+  const userId = owner.id;
+  await tx.profile.create({ data: { userId, skills: ['SQL'], interests: [] } });
+  await tx.resume.create({ data: { userId, rawText: 'private', analysisJson: { missingSkills: ['Indexing'] } } });
+  await tx.roadmap.create({ data: { userId, goal: 'SQL', title: 'Plan', duration: 1,
+    weeks: { create: { weekNumber: 1, theme: 'SQL', resources: [], goals: { create: { title: 'Read' } } } } } });
+  await tx.chatMessage.create({ data: { userId, role: 'user', content: 'Study SQL' } });
+  const [profile, resume, gaps, progress, history] = await readTools(userId, chatTools);
+  assert.deepEqual(profile.skills, ['SQL']);
+  assert.deepEqual(resume.skillGaps, ['Indexing']);
+  assert.equal(Object.hasOwn(resume, 'rawText'), false);
+  assert.deepEqual(gaps, { skillGaps: ['Indexing'] });
+  assert.deepEqual(progress.pendingGoals, ['Read']);
+  assert.deepEqual(history.recentQuestions, ['Study SQL']);
+  const isolated = await readTools(other.id, chatTools);
+  assert.ok(isolated.slice(0, 4).every(result => result.error));
+  assert.deepEqual(isolated[4].recentQuestions, []);
   const { processOne } = require('../src/rag/worker');
   const { createApp } = require('../src/index');
   const server = createApp({ writeLog: () => {} }).listen(0, '127.0.0.1');

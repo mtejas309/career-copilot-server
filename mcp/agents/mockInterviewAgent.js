@@ -2,14 +2,12 @@
 // Generates interview questions based on target role and weak areas,
 // and evaluates user answers when submitted
 const { generate } = require('../../src/ai/structured');
-const { getUserProfile } = require('../tools/getUserProfile');
-const { getResumeAnalysis } = require('../tools/getResumeAnalysis');
+const { readTools } = require('../executor');
 
 // Step 1: Generate interview questions
 async function generateInterviewQuestions(userId) {
-  const [profile, resume] = await Promise.all([
-    getUserProfile({ userId }),
-    getResumeAnalysis({ userId }),
+  const [profile, resume] = await readTools(userId, [
+    'getUserProfile', 'getResumeAnalysis',
   ]);
 
   return generate('interview', profile, resume);

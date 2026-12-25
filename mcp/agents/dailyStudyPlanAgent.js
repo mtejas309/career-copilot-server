@@ -1,15 +1,11 @@
 // Agent: Daily Study Plan
 // Generates a personalized study plan for today based on pending goals and study hours
 const { generate } = require('../../src/ai/structured');
-const { getUserProfile } = require('../tools/getUserProfile');
-const { getRoadmapProgress } = require('../tools/getRoadmapProgress');
-const { getChatHistorySummary } = require('../tools/getChatHistorySummary');
+const { readTools } = require('../executor');
 
 async function dailyStudyPlanAgent(userId) {
-  const [profile, roadmap, chatSummary] = await Promise.all([
-    getUserProfile({ userId }),
-    getRoadmapProgress({ userId }),
-    getChatHistorySummary({ userId }),
+  const [profile, roadmap, chatSummary] = await readTools(userId, [
+    'getUserProfile', 'getRoadmapProgress', 'getChatHistorySummary',
   ]);
 
   return generate('daily', profile, roadmap, chatSummary);
