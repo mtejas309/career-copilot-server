@@ -134,7 +134,38 @@ function openapi(mode) {
     body: object({ question: string, answer: string, role: string }, ['question', 'answer']), errors: [400, 503],
   });
   add('post', '/api/agents/interview/summary', 'Summarize 1 to 10 matching questions and answers', agent,
-    { body: object({ questions: array(string), answers: array(string) }), errors: [400, 503] });
+    { body: object({ questions: array(string), answers: array(string), save: boolean, role: string }, ['questions','answers']), errors: [400, 503] });
+  const stage = { ...string, enum: ['Saved', 'Applied', 'Interview', 'Offer', 'Rejected'] };
+  const job = { role: string, company: string, url: string };
+  const app = object({ id: integer, ...job, url: { ...string, nullable: true }, stage, createdAt: date, updatedAt: date });
+  const plan = object({ id: integer, day: string, plan: object({}), completed: array(integer), reminder: { ...string, nullable: true } });
+  const match = object({ id: integer, title: string, createdAt: date, report: object({
+    score: integer, coverage: integer, present: array(string), missing: array(string), checks: object({}),
+  }) });
+  const records = { applications: app, plans: plan, matches: match,
+    interviews: object({ id: integer, role: string, score: integer, result: object({}), createdAt: date }) };
+  for (const [name, schema] of Object.entries(records)) {
+    const url = '/api/career/' + name;
+    add('get', url, 'My ' + name, array(schema));
+    add('delete', url + '/{id}', 'Remove an owned record', object({ message: string }), { errors: [400,404] });
+  }
+  add('get', '/api/career/analytics', 'Account progress', object({
+    stages: object({}), interviews: integer, averageScore: { type: 'number', nullable: true },
+    days: integer, goals: integer, completed: integer,
+  }));
+  add('post', '/api/career/search', 'Search public employer boards', object({
+    jobs: array(object({ ...job, location: string })), unavailable: array(string),
+  }), { body: object({ query: string, location: string }, ['query']), errors: [400,503] });
+  add('post', '/api/career/applications', 'Track a job', app, {
+    body: object({ ...job, stage }, ['role','company']), status: 201, errors: [400] });
+  add('patch', '/api/career/applications/{id}', 'Change stage', app, { body: object({ stage }), errors: [400,404] });
+  add('post', '/api/career/matches', 'Save heuristic keyword and section estimate', match, {
+    body: object({ title: string, description: string, resume: string, skills: array(string) }, ['title','description']),
+    status: 201, errors: [400,409] });
+  add('post', '/api/career/plans', 'Get or generate the current local day', plan, {
+    body: object({ day: { type: 'string', format: 'date' } }), errors: [400,503] });
+  add('patch', '/api/career/plans/{id}', 'Update zero-based completed blocks or HH:mm reminder', plan, {
+    body: object({ completed: array(integer), reminder: { ...string, nullable: true } }, []), errors: [400,404] });
   add('get', '/api/admin/users', 'Admin only. List accounts', array(object({ ...user, createdAt: date, _count: { type: 'object' } })));
   add('get', '/api/admin/users/{id}', 'Admin only. Account details', object({
     ...user, createdAt: date, profile: { ...schemas.Profile, nullable: true },

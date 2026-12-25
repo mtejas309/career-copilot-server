@@ -10,4 +10,4 @@ credentials, real tokens, private keys or personal data in the notes.
 
 ## Phase progression
 
-Stop after Phase 7 and wait for user approval before Phase 8. Automatic continuation is paused. Preserve existing records and local work. Keep the approval requirements for publishing and merging.
+Stop after Phase 8 and wait for user approval before Phase 9. Automatic continuation is paused. Preserve existing records and local work. Keep the approval requirements for publishing and merging.

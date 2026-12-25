@@ -79,6 +79,7 @@ async function run(tx) {
     const ready = await request('GET', path, 200);
     assert.equal(ready.status, 'ready');
     assert.equal(ready._count.chunks, 1);
+    if (process.argv.includes('--career')) await require('./localCareer')({ ai, owner, other, base });
     if (process.argv.includes('--agents')) {
       await require('./localAgents')({ ai, owner, other, base });
     }
@@ -110,6 +111,6 @@ async function run(tx) {
   throw rollback;
 }
 
-db.$transaction(run, { timeout: 30000 }).catch(error => {
+db.$transaction(run, { timeout: process.argv.includes('--browser') ? 60000 : 30000 }).catch(error => {
   if (error !== rollback) throw error;
 }).finally(() => db.$disconnect());

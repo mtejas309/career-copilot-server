@@ -84,7 +84,7 @@ This is the best feature to explain how the application connects AI to real user
 4. The model can use those pending goals to suggest a study session. The application calculates the percentage. The model writes the advice.
 5. After a valid reply arrives, Prisma saves the question and reply together in a transaction. A provider failure returns 503 and leaves no unanswered question in saved history. The database transaction starts after the external call, so it does not stay open while waiting for the model.
 
-**Where the AI features differ** — Chat lets a model request tools. Job readiness, career paths, daily planning and mock interviews assemble their own context and use the same provider router. The daily plan and interview responses have no dedicated history tables yet. The tools use MCP and the agents have specialized prompts. Document retrieval has its own endpoint. Coordinated multi-agent workflows remain future work.
+**Where the AI features differ** — Chat lets a model request tools. Job readiness, career paths, daily planning and mock interviews assemble their own context and use the same provider router. The daily planning screen saves schedules and progress. Mock interview users choose whether to retain summaries. The AI Workflows screen coordinates agents and stores checkpoints. AI Mentor can answer questions from indexed documents.
 
 ## Tell me about a bug you investigated
 
@@ -132,11 +132,11 @@ This is the best feature to explain how the application connects AI to real user
 
 ### Follow a daily-plan request
 
-1. React calls GET /api/agents/daily-plan. The [route](src/routes/agents.js) authenticates the JWT and applies a per-user rate limit. When no chat provider is configured it returns 503 before reading personal data.
+1. React lists saved plans at GET /api/career/plans. Generating a plan calls POST /api/career/plans with the browser's calendar day. The [career router](src/routes/career.js) authenticates the JWT and looks up the account and day before generating. The legacy GET /api/agents/daily-plan still generates a transient plan.
 2. The [planner](mcp/agents/dailyStudyPlanAgent.js) reads profile, progress and recent chat topics in parallel. A [prompt builder](src/ai/prompts.js) describes the study blocks the screen needs.
 3. The [router](src/lib/modelRouter.js) selects the first configured chat provider. The [adapter](src/ai/providers.js) translates the task into an HTTP request. The five services share a compatible protocol, so they can reuse transport code with separate model, endpoint and credential settings.
 4. Suppose the first provider returns 429 twice. With the defaults the server waits 250 ms before the retry, then tries the next eligible provider. Network failures, timeouts, HTTP 408 and selected 5xx responses also qualify. A bad credential stops the request. An invalid model answer fails validation. Neither triggers an automatic transfer to another provider.
-5. The [structured result parser](src/ai/structured.js) checks nested fields such as block type, topic and study hours. Valid JSON alone cannot guarantee a useful study plan. These checks establish shape and ranges, not factual accuracy. The plan remains transient.
+5. The [structured result parser](src/ai/structured.js) checks nested fields such as block type, topic and study hours. Valid JSON alone cannot guarantee a useful study plan. These checks establish shape and ranges, not factual accuracy. The career endpoint stores the validated schedule under a unique account and day key. The original agent endpoint still returns a preview.
 6. Each HTTP attempt emits an ai.request log with provider name, operation, attempt, latency and available token counts. A successful transport log means an upstream response arrived. Validation can still fail afterward. No prompt, answer, tool arguments or key is included.
 
 **What is different about chat?** The model can request up to four tool calls. Only declared tools run and the server supplies the authenticated user ID. After a tool executes, the router will not switch providers. This avoids handing tool results to another vendor. Upstream timeouts do not cancel a running database query.
@@ -169,6 +169,18 @@ Passages + question -> model without tools -> verify source IDs and quotes
 **Why exact search?** The [migration](prisma/migrations/20261225000000_document_retrieval/migration.sql) stores variable-length float32 arrays. On Neon the scoring function casts arrays to pgvector vectors for cosine distance. The local PostgreSQL installation lacks the extension and uses SQL arithmetic. This avoids a hard-coded dimension. Exact ranking scans eligible chunks. A larger dataset would justify measuring fixed dimensions and approximate indexing. There is no approximate vector index today.
 
 **How did I evaluate it?** With controlled vectors, two of two known queries returned the expected first document. In a keyword fixture the hybrid bonus promoted the requested exact phrase. Wrong-owner, draft, wrong-model and wrong-dimension passages were excluded. Fabricated quotes and unknown source IDs were rejected. This checks the mechanics. Measuring real retrieval quality requires a live embedding model, labeled queries and a larger evaluation set.
+
+## Phase 8 interview walkthrough | From a vacancy to a study plan
+
+Imagine I find an engineering role and want to know what to practice before applying. Here is how the request moves through the application.
+
+1. In Jobs and Progress I search for Engineer in India. The [career service](src/services/career.js) reads the [Greenhouse public Job Board API](https://developers.greenhouse.io/job-board.html) for Stripe, Cloudflare and GitLab. The backend caches public feeds for five minutes and filters them locally. My resume and keywords stay out of the feed requests. If one feed fails I can still see the other boards. The UI identifies unavailable boards and limits results to 30. A job workflow can prefill the search form.
+2. Track opening saves a role, company and employer link. Applying happens on the employer site. When I change the stage, the update filters on both application ID and the account from the JWT. If another user guesses the ID, their update matches zero rows and receives 404. Earlier browser records remain local until I copy them.
+3. For a resume with only the Skills heading and SQL against a description asking for SQL and Python, coverage is one half. That gives 30 of 60 possible keyword points. The Skills heading adds 10, giving an estimate of 40/100. Email, experience and education each contribute another 10 when present. The dictionary and extra terms use case-insensitive phrase matching. Synonyms, layout and depth of experience can be missed. An employer's ranking or selection probability cannot be inferred. The report stores terms, section flags, title and scores. Pasted text is processed in memory. Leaving the resume blank uses my latest upload.
+4. I can review the skill gaps and use the existing career, roadmap, document and agent tools to practice. The daily planner reads my profile, goals and recent chat summary. PostgreSQL keeps one plan per account and local day. I can check off zero-based block indexes, reopen a saved plan without generating it again and set a local-time reminder. It appears within an open dashboard until completion or removal. No email or system push is sent.
+5. The interview page gives immediate per-answer scoring and feedback. Opting in saves the generated summary, role and rounded score after the final question. Raw answers are excluded from that history table. Summaries may still contain details from answers. The progress cards aggregate saved scores, application stages, study days and goals across all roadmaps. A deleted record stops contributing.
+
+**Why separate tables?** An application changes stage over time. A daily plan needs uniqueness by user and day. An interview record and resume report capture independent snapshots. Each table has an account foreign key, cascading account deletion and an index supporting the common account query.
 
 ## Phase 7 interview walkthrough | How do the agents work together?
 
@@ -508,6 +520,14 @@ Applied only the six-index migration. PostgreSQL reported all six indexes valid 
 - With a configured provider, send the study example above. Poll GET /api/agents/runs/{id} until completed or failed. Expect three successful steps for study. GET /api/agents/runs returns up to 30 summaries. POST /api/agents/runs/{id}/retry resumes eligible runs. A different account receives 404. Without chat configuration creation returns 503.
 - Reviewed frontend src/api/agents.js. A future workflow screen must submit the request, poll and render the last validated output, retain parentId for follow-ups and offer retry on failure. Live vacancy feeds and an automatic background queue remain pending.
 - npm test covers routing and validation. npm run test:agents:local exercises real HTTP, MCP and PostgreSQL with synthetic records rolled back and simulated model and embedding responses. Live provider behavior remains unverified.
+
+### Phase 8 - Career tools | 2026-12-25
+
+- Added src/routes/career.js and src/services/career.js. Registered the API in src/index.js and src/openapi.js. Extended the existing interview summary contract with optional save and role. The sibling frontend uses src/api/career.js from Jobs, Daily Study Plan, reminders and Mock Interview. Browser-only history is preserved separately.
+- POST /api/career/search filters public vacancies. GET /api/career/analytics summarizes personal records. GET and POST applications, matches and plans under /api/career handle saved records. GET interviews returns up to 50 summaries. PATCH applications/{id} and plans/{id} change stage, completion or reminder. DELETE on each record type checks ownership. Match and plan histories display the latest 20 and 30 respectively.
+- Migration 20261225020000_career adds applications, study_plans, interview_records and resume_matches. Applied to local PostgreSQL with no remaining schema difference. Hosted migration pending because Neon rejected database authentication. Apply with prisma migrate deploy once the connection is restored. No dependencies added.
+- Backend suite passed 44 tests. npm run test:career:local exercised two-account authorization, validation, summary consent and analytics with real PostgreSQL, then rolled back fixtures. npm run test:career:browser used Chrome against the running sibling frontend and a temporary Express server with the same isolated test database. AI outputs were simulated. The public job search independently returned real openings from all three boards. Live AI generation remains unverified.
+- Manual checks after database setup: search Engineer, track a listing, change the stage and reload. Try the 40/100 sample above. With AI enabled, generate a daily plan, mark a block complete and reopen it. Opt in to an interview summary and check that its score appears after reload.
 
 ### Template for each future phase
 

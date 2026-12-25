@@ -15,12 +15,12 @@ model AuthRequestId {
 }
 
 model User {
-  id           Int       @id @default(autoincrement())
+  id           Int      @id @default(autoincrement())
   name         String
-  email        String    @unique
-  passwordHash String    @map("password_hash")
-  role         String    @default("user")
-  createdAt    DateTime  @default(now()) @map("created_at")
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  role         String   @default("user")
+  createdAt    DateTime @default(now()) @map("created_at")
 
   profile      Profile?
   resumes      Resume[]
@@ -28,6 +28,10 @@ model User {
   chatMessages ChatMessage[]
   documents    Document[]
   agentRuns    AgentRun[]
+  applications Application[]
+  studyPlans   StudyPlan[]
+  interviews   InterviewRecord[]
+  matches      ResumeMatch[]
 
   @@index([createdAt, id])
   @@map("users")
@@ -118,18 +122,18 @@ model ChatMessage {
 }
 
 model Document {
-  id         Int      @id @default(autoincrement())
-  userId     Int      @map("user_id")
-  name       String
-  kind       String
-  digest     String
-  text       String
-  status     String   @default("queued")
-  revision   Int      @default(1)
-  leasedAt   DateTime? @map("leased_at")
-  createdAt  DateTime @default(now()) @map("created_at")
-  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  chunks     DocumentChunk[]
+  id        Int             @id @default(autoincrement())
+  userId    Int             @map("user_id")
+  name      String
+  kind      String
+  digest    String
+  text      String
+  status    String          @default("queued")
+  revision  Int             @default(1)
+  leasedAt  DateTime?       @map("leased_at")
+  createdAt DateTime        @default(now()) @map("created_at")
+  user      User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chunks    DocumentChunk[]
 
   @@unique([userId, digest])
   @@index([status, leasedAt, id])
@@ -164,4 +168,57 @@ model AgentRun {
 
   @@index([userId, id])
   @@map("agent_runs")
+}
+
+model Application {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @map("user_id")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      String
+  company   String
+  url       String?
+  stage     String   @default("Saved")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([userId, id])
+  @@map("applications")
+}
+
+model StudyPlan {
+  id        Int     @id @default(autoincrement())
+  userId    Int     @map("user_id")
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  day       String
+  plan      Json
+  completed Int[]   @default([])
+  reminder  String?
+
+  @@unique([userId, day])
+  @@map("study_plans")
+}
+
+model InterviewRecord {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @map("user_id")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      String
+  score     Int
+  result    Json
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([userId, id])
+  @@map("interview_records")
+}
+
+model ResumeMatch {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @map("user_id")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  report    Json
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([userId, id])
+  @@map("resume_matches")
 }

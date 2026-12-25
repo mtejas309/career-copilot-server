@@ -36,6 +36,7 @@ function createApp({
   app.use('/api', require('./routes/chat'));
   app.use('/api/documents', require('./routes/documents'));
   app.use('/api/admin', require('./routes/admin'));
+  app.use('/api/career', require('./routes/career'));
   app.use('/api/agents', require('./routes/agents'));
   const spec = require('./openapi').openapi(encryption.mode);
   app.get('/openapi.json', (_req, res) => res.json(spec));

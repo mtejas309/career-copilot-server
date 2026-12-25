@@ -34,10 +34,18 @@ router.post('/interview/evaluate', agent(evaluateAnswer, req => {
   return [question, answer, role || 'Software Developer'];
 }));
 
-router.post('/interview/summary', agent(generateInterviewSummary, req => {
+router.post('/interview/summary', agent(async (questions, answers, userId, role, save) => {
+  const result = await generateInterviewSummary(questions, answers);
+  if (save) await require('../lib/prisma').interviewRecord.create({
+    data: { userId, role, score: Math.round(result.overallScore), result },
+  });
+  return result;
+}, req => {
   const { questions, answers } = req.body || {};
   check(interviewPairs(questions, answers), 400, 'questions and answers arrays required with equal length');
-  return [questions, answers];
+  const { role = 'Mock interview', save = false } = req.body;
+  check(typeof save === 'boolean' && nonEmptyString(role, 200) && !role.includes('\0'), 400, 'Invalid history options');
+  return [questions, answers, req.userId, role, save];
 }));
 
 
