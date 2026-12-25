@@ -50,7 +50,17 @@ if (require.main === module) {
   const config = loadConfig(process.argv.includes('--local'));
   const app = createApp({ config });
   require('./rag/text').settings();
-  app.listen(config.port, config.host, () => {
+  app.listen(config.port, config.host, error => {
+    if (error) {
+      console.error(JSON.stringify({
+        event: 'server.listen_failed', port: config.port, code: error.code,
+        message: error.code === 'EADDRINUSE'
+          ? 'Port already in use. Check the existing server before starting another.'
+          : 'Unable to start the HTTP listener.',
+      }));
+      process.exitCode = 1;
+      return;
+    }
     log({ event: 'server.started', port: config.port });
     require('./rag/worker').startWorker();
   });

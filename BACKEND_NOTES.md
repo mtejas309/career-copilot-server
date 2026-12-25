@@ -529,6 +529,12 @@ Applied only the six-index migration. PostgreSQL reported all six indexes valid 
 - Backend suite passed 44 tests. npm run test:career:local exercised two-account authorization, validation, summary consent and analytics with real PostgreSQL, then rolled back fixtures. npm run test:career:browser used Chrome against the running sibling frontend and a temporary Express server with the same isolated test database. AI outputs were simulated. The public job search independently returned real openings from all three boards. Live AI generation remains unverified.
 - Manual checks after database setup: search Engineer, track a listing, change the stage and reload. Try the 40/100 sample above. With AI enabled, generate a daily plan, mark a block complete and reopen it. Opt in to an interview summary and check that its score appears after reload.
 
+### Phase 8 startup fix | 2026-12-25
+
+Express 5 passes listener errors to the startup callback. The previous callback ignored them, so two watch processes could both print server.started even though only one served requests. The callback in src/index.js now reports server.listen_failed and exits with a failure code before starting the document worker when binding fails. The active listener continues serving requests. No API, frontend or database changes.
+
+Manual check: start a second instance on the same address and port. Expect EADDRINUSE and no success message from the second instance. GET /health on the first should still return HTTP 200. This checks HTTP availability only.
+
 ### Template for each future phase
 
 Update the current explanations above, then append a dated entry with:
