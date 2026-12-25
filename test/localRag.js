@@ -7,6 +7,11 @@ assert.equal(new URL(process.env.DATABASE_URL).hostname, '127.0.0.1');
 assert.equal(new URL(process.env.DATABASE_URL).search, '');
 process.env.JWT_SECRET = randomUUID();
 process.env.AI_PROVIDERS = '';
+// Never send original test uploads to an account bucket.
+process.env.NODE_ENV = 'test';
+for (const key of ['R2_BUCKET', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY']) delete process.env[key];
+const temp = require('node:fs').mkdtempDisposableSync(require('node:path').join(require('node:os').tmpdir(), 'career-fixture-'));
+process.env.PRIVATE_FILES_DIR = temp.path;
 const db = require('../src/lib/prisma');
 const rollback = new Error('rollback fixtures');
 
@@ -75,6 +80,7 @@ async function run(tx) {
     const path = '/' + doc.id;
     assert.equal(doc.status, 'queued');
     assert.equal(doc.text, undefined);
+    await require('./localFiles')(base, owner, other, tx, doc);
     await request('GET', path, 404, null, other);
     await request('DELETE', path, 404, null, other);
     const job = (fn = encode) => processOne(client, fn, undefined, doc.id);
@@ -105,7 +111,16 @@ async function run(tx) {
     assert.equal((await request('GET', path, 200)).status, 'queued');
     await job();
     assert.equal((await request('POST', '/search', 200, query))[0].content, 'Latest SQL content');
+    const replaced = await tx.document.findUnique({ where: { id: doc.id } });
+    const storage = require('../src/storage/files');
+    const managed = require('../src/storage/managed');
+    const pending = await tx.fileRemoval.count();
+    await managed.cleanup();
+    assert.ok(await tx.fileRemoval.count() < pending);
+    assert.equal((await storage.read(replaced.fileMeta, null)).toString(), 'Latest SQL content');
     await request('DELETE', path, 200);
+    await managed.cleanup();
+    await assert.rejects(storage.read(replaced.fileMeta, null), { code: 'ENOENT' });
     assert.equal(await tx.documentChunk.count({ where: { documentId: doc.id } }), 0);
     assert.deepEqual(await request('GET', '', 200), []);
     await request('POST', '', 202, 'Same content', other);
@@ -119,4 +134,4 @@ async function run(tx) {
 
 db.$transaction(run, { timeout: process.argv.includes('--browser') ? 60000 : 30000 }).catch(error => {
   if (error !== rollback) throw error;
-}).finally(() => db.$disconnect());
+}).finally(async () => { temp.remove(); await db.$disconnect(); });

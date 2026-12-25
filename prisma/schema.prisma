@@ -53,6 +53,7 @@ model Profile {
 }
 
 model Resume {
+  fileMeta     Json?    @map("file_meta")
   id           Int      @id @default(autoincrement())
   userId       Int      @map("user_id")
   fileUrl      String?  @map("file_url")
@@ -122,6 +123,7 @@ model ChatMessage {
 }
 
 model Document {
+  fileMeta  Json?           @map("file_meta")
   id        Int             @id @default(autoincrement())
   userId    Int             @map("user_id")
   name      String
@@ -221,4 +223,13 @@ model ResumeMatch {
 
   @@index([userId, id])
   @@map("resume_matches")
+}
+
+model FileRemoval {
+  id       Int      @id @default(autoincrement())
+  fileMeta Json     @map("file_meta")
+  retryAt  DateTime @default(now()) @map("retry_at") @db.Timestamptz(3)
+
+  @@index([retryAt])
+  @@map("file_removals")
 }

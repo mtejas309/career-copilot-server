@@ -25,7 +25,7 @@ One Node.js / Express application
          +-- Prisma --------------------------> PostgreSQL on Neon
          |                                      accounts, profiles, resume text,
          |                                      analysis, plans, goals, chat, replay IDs
-         +-- Multer and document parsers -----> private uploads/ on server disk
+         +-- Multer and document parsers -----> private R2 or local development storage
          |
          +-- AI functions and agents -> model router -> configured providers
          |       |
@@ -36,7 +36,7 @@ One Node.js / Express application
 
 This is a **single backend application**. HTTP handlers validate inputs. Services coordinate AI calls and business rules. Repositories own the database queries for the seven route modules. These functions share one Node process. The browser calls the API. Only the backend accesses PostgreSQL and the AI provider credentials. The provider can request a tool, but the application executes it.
 
-The two branches for file storage matter. A PostgreSQL backup includes extracted resume text and analysis. Recovering the original files also requires a backup of the upload directory.
+The two branches for file storage matter. A PostgreSQL backup includes extracted resume text and analysis. Recovering originals also requires the private bucket or the managed local files. The Phase 8.3 entry below covers migration and recovery.
 
 ## Walk through one user's journey
 
@@ -582,6 +582,17 @@ The existing server returned 401 for an absent account. A temporary Express inst
 ### Phase 8.2 roadmap feedback fix | 2026-12-25
 
 The frontend Roadmap.jsx used a resume upload fallback for a missing profile. The screen now maps the specific profile response to a Profile link and explains that a resume is optional. Other failures retain safe messages. No API or storage changes. All 47 backend tests passed, including a mocked HTTP check for missing profile, generation without a resume and provider outage. The Chrome journey against Express and rollback-only local PostgreSQL verified the alert, link and profile save. No live generation was needed for this fix.
+
+### Phase 8.3 private files (2026-12-25)
+
+The original upload and the search index have different jobs. The user needs the exact PDF back, while search needs normalized chunks. Express authenticates before parsing the upload in memory. The [storage adapter](src/storage/files.js) generates a key from the owner ID, file kind and a random UUID. Prisma stores private JSON metadata including the location, original name, byte count and SHA-256 digest. The UI sees only the safe original name and size for file operations.
+
+- Resume uploads create versions. GET /api/resume/files lists them. DELETE /api/resume/files/:id removes a version. PUT /api/documents/:id replaces a document and queues fresh indexing.
+- POST /api/resume/files/:id/download and POST /api/documents/:id/download check the authenticated owner. Missing or inaccessible originals return 404. Development can return bytes directly. With R2 the AWS SDK v3 S3 client and request presigner issue a 60-second GET link. Anyone with the link can use it until it expires or the object disappears. Keep links out of logs.
+- PostgreSQL cannot roll back a bucket write. The [manager](src/storage/managed.js) creates a cleanup job before writing and cancels it in the transaction that saves metadata. Abandoned writes become eligible after one hour. Database triggers enqueue old objects on replacement or deletion, including account cascades. Every minute a worker claims batches using the database clock and SKIP LOCKED. Failures retry after five minutes. API access ends before physical deletion.
+- The private_files and cleanup_time migrations add file_meta and a time-zone-aware file_removals queue. Both ran locally and on Neon. One legacy resume was copied to managed local storage with checksum verification. A second dry run found zero remaining local imports. The legacy source remains an independent backup outside app deletion. Text alone cannot recover lost originals.
+- Automated checks passed with 49 backend tests including simulated R2 operations and SDK signing. Frontend checks passed with 22 unit, 9 UI and 10 browser tests plus build. The local Chrome, Express and PostgreSQL journey exercised synthetic uploads, exact downloads, owner isolation, replacement and physical cleanup with fixture AI. Live R2 remains unverified.
+- Before deployment configure CLOUDFLARE_ACCOUNT_ID, R2_BUCKET, R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY for a private bucket. Run npm run files:check, then npm run files:migrate on the machine holding the files. Confirm the destination is r2 before npm run files:migrate -- --apply. Verify downloads, expiry and deletion with a disposable file. Production requires R2. Partial configuration fails closed. Keep the local worker running until superseded local copies are cleaned up.
 
 ### Template for each future phase
 

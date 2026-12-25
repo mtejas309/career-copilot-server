@@ -10,6 +10,11 @@ if (!status.chatEnabled || !status.embeddingsEnabled) {
 const url = new URL(process.env.DATABASE_URL);
 assert.equal(url.hostname, '127.0.0.1');
 assert.equal(url.search, '');
+// Never send original test uploads to an account bucket.
+process.env.NODE_ENV = 'test';
+for (const key of ['R2_BUCKET', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY']) delete process.env[key];
+const temp = require('node:fs').mkdtempDisposableSync(require('node:path').join(require('node:os').tmpdir(), 'career-fixture-'));
+process.env.PRIVATE_FILES_DIR = temp.path;
 const db = require('../src/lib/prisma');
 const rollback = new Error('rollback synthetic fixture');
 
@@ -64,4 +69,4 @@ db.$transaction(run, { timeout: 1200000 }).catch(error => {
     console.error('Live check failed', error.name, error.code);
     process.exitCode = 1;
   }
-}).finally(() => db.$disconnect());
+}).finally(async () => { temp.remove(); await db.$disconnect(); });

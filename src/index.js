@@ -50,6 +50,7 @@ if (require.main === module) {
   const config = loadConfig(process.argv.includes('--local'));
   const app = createApp({ config });
   require('./rag/text').settings();
+  require('./storage/files').configure();
   app.listen(config.port, config.host, error => {
     if (error) {
       console.error(JSON.stringify({
@@ -63,6 +64,7 @@ if (require.main === module) {
     }
     log({ event: 'server.started', port: config.port });
     require('./rag/worker').startWorker();
+    require('./storage/managed').start();
   });
 }
 module.exports = { createApp };

@@ -106,7 +106,17 @@ function openapi(mode) {
     chatEnabled: boolean, embeddingsEnabled: boolean,
     providers: array(object({ name: string, chat: boolean, embeddings: boolean })),
   }));
-  const document = object({ id: integer, name: string, kind: string, revision: integer, createdAt: date,
+  const original = { ...object({ name: string, size: integer }), nullable: true };
+  add('get', '/api/resume/files', 'List owned resume versions, newest first',
+    array(object({ id: integer, createdAt: date, original })));
+  add('delete', '/api/resume/files/{id}', 'Remove resume version and queue original deletion',
+    object({ message: string }), { errors: [400,404] });
+  for (const url of ['/api/resume/files/{id}/download', '/api/documents/{id}/download']) {
+    add('post', url, 'Download private bytes locally or request a 60 second signed R2 URL',
+      object({ url: string, expiresIn: integer }), { errors: [400,404,503] });
+    paths[url].post.responses[200].content['application/octet-stream'] = { schema: { type: 'string', format: 'binary' } };
+  }
+  const document = object({ original, id: integer, name: string, kind: string, revision: integer, createdAt: date,
     status: { type: 'string', enum: ['queued','processing','ready','failed'] }, _count: object({ chunks: integer }) });
   const uploadDocument = { upload: true, status: 202, errors: [400, 404, 409, 413, 415],
     body: object({ document: { type: 'string', format: 'binary' } }) };

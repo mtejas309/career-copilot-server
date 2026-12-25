@@ -33,6 +33,7 @@ router.param('id', (req, res, next, raw) => {
 router.get('/', action(req => docs.list(req.userId)));
 router.post('/', writes, upload, action(req => docs.save(req.userId, req.file), 202));
 router.get('/:id', action(req => docs.get(req.userId, req.docId)));
+router.post('/:id/download', userLimit(30), require('../storage/managed').download('document'));
 router.put('/:id', writes, upload, action(req => docs.save(req.userId, req.file, req.docId), 202));
 router.delete('/:id', action(req => docs.remove(req.userId, req.docId)));
 router.post('/:id/retry', writes, action(req => docs.retry(req.userId, req.docId), 202));
