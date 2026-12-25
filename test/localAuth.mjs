@@ -63,7 +63,11 @@ async function run(mode) {
     assert.deepEqual(profile.skills, ['React']);
     assert.equal(profile.dailyStudyHours, 2);
     assert.equal((await fetch(api + 'admin/users', { headers })).status, 403);
-    assert.equal((await fetch(api + 'roadmap', { headers })).status, 404);
+    for (const path of ['roadmap','resume/analysis']) {
+      const empty = await fetch(api + path, { headers });
+      assert.equal(empty.status, 200);
+      assert.equal(await empty.json(), null);
+    }
     assert.deepEqual(await (await fetch(api + 'chat/history', { headers })).json(), []);
     if (mode === 'required') {
       const createdAt = new Date();

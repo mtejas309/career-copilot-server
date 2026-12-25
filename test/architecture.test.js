@@ -23,6 +23,28 @@ async function fixture(t) {
   return { logs, get: (url, options) => fetch(base + url, options) };
 }
 
+test('optional resources distinguish a new account from an unavailable database', async t => {
+  const { get } = await fixture(t);
+  const headers = { Authorization: 'Bearer ' + jwt.sign({ userId: 31 }, process.env.JWT_SECRET) };
+  const spec = openapi('required');
+  for (const [path, table] of [['/api/roadmap','roadmap'], ['/api/resume/analysis','resume']]) {
+    const previous = prisma[table];
+    t.after(() => { prisma[table] = previous; });
+    let owner;
+    prisma[table] = { findFirst: ({where}) => { owner = where.userId; return null; } };
+    assert.equal((await get(path)).status, 401);
+    const empty = await get(path, { headers });
+    assert.equal(owner, 31);
+    assert.equal(empty.status, 200);
+    assert.equal(await empty.json(), null);
+    const responses = spec.paths[path].get.responses;
+    assert.equal(responses[200].content['application/json'].schema.nullable, true);
+    assert.equal(responses[404], undefined);
+    prisma[table].findFirst = () => { throw Object.assign(new Error(), {code:'P1001'}); };
+    assert.equal((await get(path, { headers })).status, 503);
+  }
+});
+
 test('startup validates port, CORS, proxy, database and signing secret', () => {
   const env = { DATABASE_URL: 'postgresql://localhost/db', JWT_SECRET: randomUUID() };
   assert.equal(validateStartup(env, true).host, '127.0.0.1');

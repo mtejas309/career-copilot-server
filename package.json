@@ -1,6 +1,8 @@
 {
   "main": "src/index.js",
   "scripts": {
+    "test:ai:live": "node --env-file=.env.local test/liveAI.js",
+    "test:journey": "node --env-file=.env.local test/localRag.js --browser --career --journey",
     "test:career:browser": "node --env-file=.env.local test/localRag.js --career --browser",
     "test:career:local": "node --env-file=.env.local test/localRag.js --career",
     "test:agents:local": "node --env-file=.env.local test/localRag.js --agents",

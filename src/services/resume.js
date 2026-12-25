@@ -45,8 +45,7 @@ exports.upload = async (userId, file) => {
 
 exports.analysis = async userId => {
   const resume = await resumes.latest(userId);
-  check(resume, 404, 'No resume found');
-  return publicResume(resume);
+  return resume ? publicResume(resume) : null;
 };
 
 exports.retry = async userId => {

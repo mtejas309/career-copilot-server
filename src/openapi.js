@@ -78,9 +78,9 @@ function openapi(mode) {
   add('post', '/api/resume/upload', 'Upload one PDF or DOCX up to 10 MB', ref('Resume'), {
     upload: true, body: object({ resume: { type: 'string', format: 'binary' } }), status: 201, errors: [400, 413],
   });
-  add('get', '/api/resume/analysis', 'Latest resume analysis', ref('Resume'), { errors: [404] });
+  add('get', '/api/resume/analysis', 'Latest resume or null before first upload', { ...schemas.Resume, nullable: true });
   add('post', '/api/resume/retry', 'Retry saved resume analysis', ref('Resume'), { errors: [404, 503] });
-  add('get', '/api/roadmap', 'Latest roadmap', ref('Roadmap'), { errors: [404] });
+  add('get', '/api/roadmap', 'Latest roadmap or null before generation', { ...schemas.Roadmap, nullable: true });
   add('post', '/api/roadmap/generate', 'Generate from the saved profile', ref('Roadmap'), { status: 201, errors: [400, 503] });
   add('patch', '/api/roadmap/goals/{id}', 'Set goal completion', ref('Goal'), { body: object({ completed: boolean }), errors: [400, 404] });
   add('get', '/api/chat/history', 'Chronological chat history', array(object(message)));

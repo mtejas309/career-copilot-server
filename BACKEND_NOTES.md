@@ -170,6 +170,21 @@ Passages + question -> model without tools -> verify source IDs and quotes
 
 **How did I evaluate it?** With controlled vectors, two of two known queries returned the expected first document. In a keyword fixture the hybrid bonus promoted the requested exact phrase. Wrong-owner, draft, wrong-model and wrong-dimension passages were excluded. Fabricated quotes and unknown source IDs were rejected. This checks the mechanics. Measuring real retrieval quality requires a live embedding model, labeled queries and a larger evaluation set.
 
+## Phase 8.1 interview walkthrough | What does a new account see?
+
+When someone signs up, React opens the dashboard and asks Express for the latest roadmap. The JWT supplies the account ID. Prisma searches only that user's records. If no roadmap exists, the API returns HTTP 200 with JSON null. React then asks for the latest resume analysis. With neither record, the dashboard offers Upload resume. Creating an account no longer produces red 404 entries for these normal requests.
+
+| Situation | API response | What the user sees |
+|---|---|---|
+| No saved resume or roadmap | 200 with null on the corresponding GET | Upload or generation prompt |
+| Resume saved but analysis unavailable | 200 with a resume object and analysisJson null | Retry analysis |
+| Empty list of applications | 200 with an empty array | Empty list |
+| No valid session | 401 | Sign in |
+| Specific goal missing or outside account | 404 | Update cannot proceed |
+| Database unavailable | 503 for recognized connectivity failures | Loading error with retry guidance |
+
+The distinction matters when debugging. A successful empty read can guide the user to the next step. A connection failure needs an error message. Converting every failure to an empty value would hide an outage.
+
 ## Phase 8 interview walkthrough | From a vacancy to a study plan
 
 Imagine I find an engineering role and want to know what to practice before applying. Here is how the request moves through the application.
@@ -540,6 +555,15 @@ Manual check: start a second instance on the same address and port. Expect EADDR
 A failed database connection prevented the encrypted login middleware from reserving request IDs before password verification. After the connection was corrected, the production schema had the initial tables and role column but an empty migration ledger. A read-only comparison verified both existing migrations before baselining them. The five remaining migrations were deployed using the direct endpoint. No frontend contract changed.
 
 The existing server returned 401 for an absent account. A temporary Express instance using the frontend encryption helper and a rollback-only hosted database transaction returned 201 for signup and 200 for login, session verification and all five career read routes. The original user count was preserved. To check manually, sign in with an existing account or register a new one, then open Jobs and Progress. Live AI generation remains unverified.
+
+### Phase 8.1 - Empty states and integration checks | 2026-12-25
+
+- Changed GET /api/roadmap and GET /api/resume/analysis in src/routes/roadmap.js and src/services/resume.js. Updated src/openapi.js and the sibling dashboard, resume, roadmap, mock and browser tests together. No migration or package installation needed. Existing ID lookups, resume retry and authorization still use their previous status codes.
+- The 45 backend tests passed, including owner scoping, null, auth and database failures. Frontend checks passed with 22 Node tests, 9 UI tests and 9 Chrome tests using intercepted APIs. The running server exposed nullable OpenAPI schemas and rejected unauthenticated reads.
+- npm run test:journey uses the sibling frontend on localhost port 5173 with Chrome and a temporary Express server. It exercises encrypted signup, empty screens, profile save, logout, login and saved profile retrieval, then the career and document checks. Local PostgreSQL changes roll back. npm run test:agents:local also passed. Model and embedding fixtures are simulated in these local regressions.
+- npm run test:ai:live is an opt-in, potentially billable synthetic provider check using loopback PostgreSQL. It stopped at configuration preflight. Configure AI_PROVIDERS, the matching provider key or local model, AI_EMBEDDING_PROVIDER and AI_EMBEDDING_MODEL in the ignored .env.local. The provider listing alone cannot verify generation.
+- A Neon development branch remains pending management access. Prefer a schema-only development branch to avoid copying production users. Check the empty migration ledger against the actual schema before baselining on that branch. Keep local rollback tests on loopback. No hosted database or credential changes were made in this phase.
+- Manual check: on an empty account visit Dashboard, Resume Analysis and Roadmap. Expect HTTP 200 with JSON null for both optional reads and no analysis retry prompt. With a saved, unprocessed resume, expect a retry option instead.
 
 ### Template for each future phase
 

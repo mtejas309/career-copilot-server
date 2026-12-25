@@ -17,7 +17,7 @@ async function run(tx) {
   const owner = await create();
   const other = await create();
   const client = new Proxy(tx, { get(target, key) {
-    if (key === '$transaction') return operation => operation(tx);
+    if (key === '$transaction') return operation => Array.isArray(operation) ? Promise.all(operation) : operation(tx);
     return target[key];
   } });
   require.cache[require.resolve('../src/lib/prisma')].exports = client;
@@ -46,7 +46,12 @@ async function run(tx) {
   assert.deepEqual(isolated[4].recentQuestions, []);
   const { processOne } = require('../src/rag/worker');
   const { createApp } = require('../src/index');
-  const server = createApp({ writeLog: () => {} }).listen(0, '127.0.0.1');
+  const encryption = process.argv.includes('--journey') ? require('../src/lib/authEnvelope').authEnvelope({
+    AUTH_KEY_ID: 'journey', AUTH_ENCRYPTION_MODE: 'required',
+    AUTH_PRIVATE_KEY: require('node:crypto').generateKeyPairSync('rsa', { modulusLength: 2048 })
+      .privateKey.export({ type: 'pkcs8', format: 'pem' }),
+  }) : undefined;
+  const server = createApp({ encryption, writeLog: () => {} }).listen(0, '127.0.0.1');
   await once(server, 'listening');
   const base = 'http://127.0.0.1:' + server.address().port + '/api/documents';
   async function request(method, path, status, data, user = owner) {
@@ -64,6 +69,7 @@ async function run(tx) {
     return res.json();
   }
   try {
+    if (process.argv.includes('--journey')) await require('./localJourney')(base);
     await request('GET', '', 401, null, null);
     const doc = await request('POST', '', 202, 'Practice SQL');
     const path = '/' + doc.id;

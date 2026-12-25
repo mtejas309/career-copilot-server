@@ -129,7 +129,9 @@ test('resume retrieval and retry are user-scoped, and private file paths/text ar
   substitute('mammoth', {extractRawText:async()=>({value:'unused'})});
   const app=express(); app.use(express.json()); app.use('/api',require('../src/routes/resume'));
   await withServer(app,async base=>{
-    assert.equal((await request(base,'/api/resume/analysis',{user:2})).status,404);
+    const empty = await request(base,'/api/resume/analysis',{user:2});
+    assert.equal(empty.status, 200);
+    assert.equal(await empty.json(), null);
     assert.equal((await request(base,'/api/resume/retry',{user:2,method:'POST'})).status,404);
     const pending=await (await request(base,'/api/resume/analysis',{user:1})).json();
     assert.equal(pending.aiUnavailable,true);

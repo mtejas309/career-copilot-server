@@ -6,11 +6,7 @@ const { positiveId } = require('../lib/validation');
 const plans = require('../repositories/roadmap');
 const { generate } = require('../services/roadmap');
 
-router.get('/roadmap', requireAuth, action(async req => {
-  const roadmap = await plans.latest(req.userId);
-  check(roadmap, 404, 'No roadmap found');
-  return roadmap;
-}));
+router.get('/roadmap', requireAuth, action(req => plans.latest(req.userId)));
 
 router.post('/roadmap/generate', requireAuth, userLimit(10), action(req => generate(req.userId), 201));
 
