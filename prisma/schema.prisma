@@ -26,6 +26,7 @@ model User {
   resumes      Resume[]
   roadmaps     Roadmap[]
   chatMessages ChatMessage[]
+  documents    Document[]
 
   @@index([createdAt, id])
   @@map("users")
@@ -113,4 +114,37 @@ model ChatMessage {
 
   @@index([userId, createdAt, id])
   @@map("chat_messages")
+}
+
+model Document {
+  id         Int      @id @default(autoincrement())
+  userId     Int      @map("user_id")
+  name       String
+  kind       String
+  digest     String
+  text       String
+  status     String   @default("queued")
+  revision   Int      @default(1)
+  leasedAt   DateTime? @map("leased_at")
+  createdAt  DateTime @default(now()) @map("created_at")
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chunks     DocumentChunk[]
+
+  @@unique([userId, digest])
+  @@index([status, leasedAt, id])
+  @@map("documents")
+}
+
+model DocumentChunk {
+  id         Int      @id @default(autoincrement())
+  documentId Int      @map("document_id")
+  position   Int
+  content    String
+  provider   String
+  model      String
+  embedding  Float[]  @db.Real
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@unique([documentId, position])
+  @@map("document_chunks")
 }

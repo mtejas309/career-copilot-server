@@ -1,0 +1,94 @@
+// Explicit loopback-only integration. The transaction rolls back the synthetic fixtures.
+const assert = require('node:assert/strict');
+const { once } = require('node:events');
+const { randomUUID } = require('node:crypto');
+const jwt = require('jsonwebtoken');
+assert.equal(new URL(process.env.DATABASE_URL).hostname, '127.0.0.1');
+assert.equal(new URL(process.env.DATABASE_URL).search, '');
+process.env.JWT_SECRET = randomUUID();
+process.env.AI_PROVIDERS = '';
+const db = require('../src/lib/prisma');
+const rollback = new Error('rollback fixtures');
+
+async function run(tx) {
+  const create = () => tx.user.create({ data: {
+    name: 'Document test', email: randomUUID() + '@example.invalid', passwordHash: randomUUID(),
+  } });
+  const owner = await create();
+  const other = await create();
+  const client = new Proxy(tx, { get(target, key) {
+    if (key === '$transaction') return operation => operation(tx);
+    return target[key];
+  } });
+  require.cache[require.resolve('../src/lib/prisma')].exports = client;
+  const ai = require('../src/lib/modelRouter');
+  const encode = async () => ({ provider: 'fixture', model: 'v1', vector: [1, 0] });
+  ai.embed = encode;
+  ai.generateGrounded = async () => ({ provider: 'fixture',
+    text: JSON.stringify({ answer: 'Review SQL', citations: [{ id: 1, quote: 'SQL' }] }) });
+  const { processOne } = require('../src/rag/worker');
+  const { createApp } = require('../src/index');
+  const server = createApp({ writeLog: () => {} }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const base = 'http://127.0.0.1:' + server.address().port + '/api/documents';
+  async function request(method, path, status, data, user = owner) {
+    const headers = user ? { Authorization: 'Bearer ' + jwt.sign({ userId: user.id }, process.env.JWT_SECRET) } : {};
+    let body;
+    if (typeof data === 'string') {
+      body = new FormData();
+      body.append('document', new Blob([data]), 'study.txt');
+    } else if (data) {
+      headers['Content-Type'] = 'application/json';
+      body = JSON.stringify(data);
+    }
+    const res = await fetch(base + path, { method, headers, body });
+    assert.equal(res.status, status, method + ' ' + path + ' got ' + res.status);
+    return res.json();
+  }
+  try {
+    await request('GET', '', 401, null, null);
+    const doc = await request('POST', '', 202, 'Practice SQL');
+    const path = '/' + doc.id;
+    assert.equal(doc.status, 'queued');
+    assert.equal(doc.text, undefined);
+    await request('GET', path, 404, null, other);
+    await request('DELETE', path, 404, null, other);
+    const job = (fn = encode) => processOne(client, fn, undefined, doc.id);
+    await job(async () => { throw new Error('offline'); });
+    assert.equal((await request('GET', path, 200)).status, 'failed');
+    await request('POST', path + '/retry', 202);
+    await job();
+    const ready = await request('GET', path, 200);
+    assert.equal(ready.status, 'ready');
+    assert.equal(ready._count.chunks, 1);
+    const query = { query: 'What to practice?', documentId: doc.id };
+    assert.deepEqual(await request('POST', '/search', 200, query, other), []);
+    ai.embed = async () => { throw new Error('not configured'); };
+    await request('POST', '/search', 503, query);
+    ai.embed = encode;
+    const answer = await request('POST', '/ask', 200, query);
+    assert.equal(answer.sources[0].quote, 'SQL');
+    await request('PUT', path, 202, 'Study SQL again');
+    assert.equal(await tx.documentChunk.count({ where: { documentId: doc.id } }), 0);
+    await job(async () => {
+      await request('PUT', path, 202, 'Latest SQL content');
+      return encode();
+    });
+    assert.equal((await request('GET', path, 200)).status, 'queued');
+    await job();
+    assert.equal((await request('POST', '/search', 200, query))[0].content, 'Latest SQL content');
+    await request('DELETE', path, 200);
+    assert.equal(await tx.documentChunk.count({ where: { documentId: doc.id } }), 0);
+    assert.deepEqual(await request('GET', '', 200), []);
+    await request('POST', '', 202, 'Same content', other);
+    await request('POST', '', 409, 'Same content', other);
+    console.log('RAG HTTP lifecycle passed, rolling back synthetic records');
+  } finally {
+    server.close();
+  }
+  throw rollback;
+}
+
+db.$transaction(run, { timeout: 30000 }).catch(error => {
+  if (error !== rollback) throw error;
+}).finally(() => db.$disconnect());

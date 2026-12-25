@@ -88,11 +88,11 @@ test('OpenAPI matches all mounted operations, schema references and auth modes',
   const { get } = await fixture(t);
   const spec = await (await get('/openapi.json')).json();
   const actual = ['get /health', 'get /api/auth/public-key'];
-  for (const name of ['auth','admin','agents','chat','profile','resume','roadmap']) {
-    const prefix = ['auth','admin','agents'].includes(name) ? '/api/' + name : '/api';
+  for (const name of ['auth','admin','agents','documents','chat','profile','resume','roadmap']) {
+    const prefix = ['auth','admin','agents','documents'].includes(name) ? '/api/' + name : '/api';
     for (const { route } of require('../src/routes/' + name).stack) {
       if (!route) continue;
-      for (const verb of Object.keys(route.methods)) actual.push(verb + ' ' + prefix + route.path.replace(':id', '{id}'));
+      for (const verb of Object.keys(route.methods)) actual.push(verb + ' ' + prefix + (route.path === '/' ? '' : route.path.replace(':id', '{id}')));
     }
   }
   const documented = Object.entries(spec.paths).flatMap(([path, methods]) =>

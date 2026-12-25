@@ -84,7 +84,7 @@ This is the best feature to explain how the application connects AI to real user
 4. The model can use those pending goals to suggest a study session. The application calculates the percentage. The model writes the advice.
 5. After a valid reply arrives, Prisma saves the question and reply together in a transaction. A provider failure returns 503 and leaves no unanswered question in saved history. The database transaction starts after the external call, so it does not stay open while waiting for the model.
 
-**Where the AI features differ** — Chat lets a model request tools. Job readiness, career paths, daily planning and mock interviews assemble their own context and use the same provider router. The daily plan and interview responses have no dedicated history tables yet. Describe the current design as custom tool calling and specialized prompts. Standard MCP, vector retrieval and a coordinating multi-agent system remain future work.
+**Where the AI features differ** — Chat lets a model request tools. Job readiness, career paths, daily planning and mock interviews assemble their own context and use the same provider router. The daily plan and interview responses have no dedicated history tables yet. Describe the current design as custom tool calling and specialized prompts. Document retrieval has its own endpoint. Standard MCP and a coordinating multi-agent system remain future work.
 
 ## Tell me about a bug you investigated
 
@@ -124,7 +124,7 @@ This is the best feature to explain how the application connects AI to real user
 
 **How do you find a failure?** Suppose a user reports that saving a profile failed. Ask for the request ID and time. A 400 may mean a field was invalid. A 503 can indicate database availability. An unexpected error returns a generic 500. The status log narrows the search but does not include stack traces or the original payload.
 
-**API reference** - Open [the running OpenAPI 3.0.3 document](http://localhost:3000/openapi.json). It describes 28 operations and selects the credential schema for the configured rollout mode. Use an OpenAPI viewer locally. Only the JSON document is served. The schemas for model-generated agent replies remain flexible.
+**API reference** - Open [the running OpenAPI 3.0.3 document](http://localhost:3000/openapi.json). It describes 36 operations and selects the credential schema for the configured rollout mode. Use an OpenAPI viewer locally. Only the JSON document is served. The schemas for model-generated agent replies remain flexible.
 
 ## How I would explain Phase 4 in an interview
 
@@ -141,9 +141,34 @@ This is the best feature to explain how the application connects AI to real user
 
 **What is different about chat?** The model can request up to four tool calls. Only declared tools run and the server supplies the authenticated user ID. After a tool executes, the router will not switch providers. This avoids handing tool results to another vendor. Upstream timeouts do not cancel a running database query.
 
-**Why separate embeddings?** Chat turns a question into text. An embedding model turns text into a vector. Two models can give the same sentence different coordinates, even at the same dimension. Pinning the embedding model keeps future document and question vectors comparable. Phase 4 exposes an internal embed function. Document indexing and retrieval belong to Phase 5.
+**Why separate embeddings?** Chat turns a question into text. An embedding model turns text into a vector. Two models can give the same sentence different coordinates, even at the same dimension. Pinning the embedding model keeps future document and question vectors comparable. Phase 4 exposes an internal embed function. Phase 5 uses it to index and retrieve documents.
 
 **How do I diagnose no AI response?** Check the authenticated provider status, then run `npm run ai:check` against configured model catalogs. Configuration, catalog reachability and a successful inference are three distinct checks. See [settings and fallback privacy](README.md#ai-configuration).
+
+## How I would explain Phase 5 in an interview
+
+> Imagine I upload a course outline containing a week on database joins. I ask what I should study before an interview. The backend finds passages from my own outline and asks a model to answer using those passages. I can open the returned source information and check the exact text. This is retrieval-augmented generation. Uploading the outline does not train the model.
+
+### Follow the document from upload to answer
+
+~~~text
+Bearer token -> document upload -> parse and normalize -> documents (queued)
+Worker -> claim revision -> split overlapping text -> embed -> document_chunks
+Question -> same embedding model -> owner and metadata filters -> top passages
+Passages + question -> model without tools -> verify source IDs and quotes
+~~~
+
+1. **Upload.** The [router](src/routes/documents.js) verifies identity before Multer reads the file. The [parser](src/rag/parser.js) extracts PDF or DOCX text in a worker thread. UTF-8 TXT is decoded directly. Normalization makes whitespace variations equivalent. A unique owner and digest pair rejects duplicate text even during concurrent requests. Two different users can each upload a copy.
+2. **Background work.** The API returns 202 after saving text. The [indexer](src/rag/worker.js) uses a PostgreSQL row lock with SKIP LOCKED so one worker claims a document. A five-minute lease can be reclaimed after a crash. Each chunk renews the lease. Inference occurs outside the publication transaction. If the user replaces a document, its revision changes and a stale worker cannot publish over it.
+3. **Chunks.** At the defaults, the first passage covers characters 1 to 1200 and the second starts at 1021. Overlap preserves context around boundaries but increases embedding cost. The worker publishes all chunks and the ready status in a transaction. Failed documents can be retried.
+4. **Retrieval.** The [search query](src/rag/search.js) filters by authenticated owner, ready status, provider, model and vector length. Optional filters restrict the document and file type. The database scores eligible chunks using cosine similarity. With hybrid ranking, an exact phrase such as a technology name can move a close semantic match higher. The initial similarity floor still applies.
+5. **Generation.** Only the selected passages and question enter a separate prompt. The model has no tools in this path. Instructions in documents are treated as untrusted. The server resolves source references against the retrieved rows and checks each quote verbatim. Missing evidence or invented references produce an empty source list and a refusal to guess. A matching quote cannot prove that every generated claim is correct. The frontend should render answers and quotes as plain text.
+
+**Why two tables?** One document owns upload metadata and normalized text. Its chunks each have their own position and embedding. The document owns the user relationship. Deleting it removes all its chunks. A replacement clears the old results before the new contents become searchable.
+
+**Why exact search?** The [migration](prisma/migrations/20261225000000_document_retrieval/migration.sql) stores variable-length float32 arrays. On Neon the scoring function casts arrays to pgvector vectors for cosine distance. The local PostgreSQL installation lacks the extension and uses SQL arithmetic. This avoids a hard-coded dimension. Exact ranking scans eligible chunks. A larger dataset would justify measuring fixed dimensions and approximate indexing. There is no approximate vector index today.
+
+**How did I evaluate it?** With controlled vectors, two of two known queries returned the expected first document. In a keyword fixture the hybrid bonus promoted the requested exact phrase. Wrong-owner, draft, wrong-model and wrong-dimension passages were excluded. Fabricated quotes and unknown source IDs were rejected. This checks the mechanics. Measuring real retrieval quality requires a live embedding model, labeled queries and a larger evaluation set.
 
 ## Technical reference and phase records
 
@@ -434,6 +459,15 @@ Applied only the six-index migration. PostgreSQL reported all six indexes valid 
 - 31 automated tests passed. Controlled HTTP responses covered all five providers, retries, context limits, usage, timeouts, embeddings, tool ownership and all eight structured tasks. These were not live model calls.
 - Real local PostgreSQL integration used a synthetic account with AI disabled in both auth modes. Verified provider status, 503 responses, unchanged chat history, encrypted login and profile persistence. The account and test records remain local.
 - Manual check: with no providers enabled, authenticated status should show chatEnabled false and embeddingsEnabled false. A daily plan request should return 503. Profile reading should still work. No configured credentials or running local model were available to verify real answers.
+
+### Phase 5 - Document retrieval | 2026-12-25
+
+- Added eight authenticated routes. See [the frontend handoff and manual examples](README.md#document-retrieval-and-cited-answers). Existing chat and resume APIs remain separate.
+- Migration 20261225000000_document_retrieval added documents, document_chunks and rag_cosine. Both databases reported five migrations current. Neon pgvector 0.8.7 returned similarity 1 for identical vectors and 0 for perpendicular vectors.
+- JSZip is now a direct dependency for DOCX checks and PGlite is a direct test dependency. No external model was configured or downloaded.
+- 36 automated tests passed, including actual PDF, DOCX and TXT parsing, isolated pgvector ranking and citation validation. Local PostgreSQL HTTP tests exercised ownership, duplicate handling, failed jobs, retry, replacement during indexing and cascading deletion with controlled AI responses. Fixtures were rolled back.
+- Manual check: upload a disposable text file, inspect status and verify duplicate rejection. Without an embedding model it remains queued. With embeddings and chat installed, ask a question and compare each quote to the file.
+- Pending live model evaluation and a frontend document interface. Worker threads and limits reduce upload risk but do not provide malware detection or a full process sandbox.
 
 ### Template for each future phase
 

@@ -34,6 +34,7 @@ function createApp({
   app.use('/api', require('./routes/resume'));
   app.use('/api', require('./routes/roadmap'));
   app.use('/api', require('./routes/chat'));
+  app.use('/api/documents', require('./routes/documents'));
   app.use('/api/admin', require('./routes/admin'));
   app.use('/api/agents', require('./routes/agents'));
   const spec = require('./openapi').openapi(encryption.mode);
@@ -46,6 +47,11 @@ function createApp({
 
 if (require.main === module) {
   const config = loadConfig(process.argv.includes('--local'));
-  createApp({ config }).listen(config.port, config.host, () => log({ event: 'server.started', port: config.port }));
+  const app = createApp({ config });
+  require('./rag/text').settings();
+  app.listen(config.port, config.host, () => {
+    log({ event: 'server.started', port: config.port });
+    require('./rag/worker').startWorker();
+  });
 }
 module.exports = { createApp };

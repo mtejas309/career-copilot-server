@@ -92,6 +92,25 @@ function openapi(mode) {
     chatEnabled: boolean, embeddingsEnabled: boolean,
     providers: array(object({ name: string, chat: boolean, embeddings: boolean })),
   }));
+  const document = object({ id: integer, name: string, kind: string, revision: integer, createdAt: date,
+    status: { type: 'string', enum: ['queued','processing','ready','failed'] }, _count: object({ chunks: integer }) });
+  const uploadDocument = { upload: true, status: 202, errors: [400, 404, 409, 413, 415],
+    body: object({ document: { type: 'string', format: 'binary' } }) };
+  const query = { body: object({ query: { ...string, maxLength: 2000 }, documentId: integer,
+    kind: { ...string, enum: ['pdf','docx','txt'] }, hybrid: boolean,
+    topK: { ...integer, minimum: 1, maximum: 10, default: 5 } }, ['query']), errors: [400, 503] };
+  const source = { documentId: integer, revision: integer, name: string, position: integer };
+  add('get', '/api/documents', 'List own document metadata', array(document));
+  add('post', '/api/documents', 'Queue one PDF, DOCX or UTF-8 TXT up to 5 MB', document, uploadDocument);
+  add('get', '/api/documents/{id}', 'Read processing status', document, { errors: [400, 404] });
+  add('put', '/api/documents/{id}', 'Replace a document and reindex', document, uploadDocument);
+  add('delete', '/api/documents/{id}', 'Delete a document and its chunks', object({ message: string }), { errors: [400, 404] });
+  add('post', '/api/documents/{id}/retry', 'Reindex failed or ready document', document, { status: 202, errors: [400, 404, 409] });
+  add('post', '/api/documents/search', 'Retrieve matching chunks', array(object({ ...source, content: string, score: { type: 'number' } })), query);
+  add('post', '/api/documents/ask', 'Ask a question with verified source excerpts', object({
+    answer: string, provider: string, sources: array(object({ ...source, quote: string })),
+  }, ['answer','sources']), query);
+
   const agent = { description: 'Agent-specific JSON result' };
   for (const path of ['job-readiness', 'daily-plan', 'career-path']) {
     add('get', '/api/agents/' + path, 'Generate ' + path, agent, { errors: [503] });

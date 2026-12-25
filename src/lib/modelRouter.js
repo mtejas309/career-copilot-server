@@ -86,6 +86,7 @@ function createRouter(env = process.env, dependencies = {}) {
     },
     status: () => ({ chatEnabled: !!providers.length, embeddingsEnabled: !!settings.embedding,
       providers: settings.providers.map(({ name, chat, embeddings }) => ({ name, chat, embeddings })) }),
+    generateGrounded: (system, content) => complete([{ role: 'system', content: system }, { role: 'user', content }]),
     generateText: prompt => complete([{ role: 'user', content: prompt }]),
     generateWithTools: (history, system, declarations, execute, userId) =>
       complete([{ role: 'system', content: system }, ...context(history, settings.context)], declarations, execute, userId),

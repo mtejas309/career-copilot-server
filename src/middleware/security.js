@@ -55,7 +55,7 @@ function errorHandler(err, _req, res, next) {
   if (err.type === 'entity.parse.failed' && /^\/api\/auth\/(login|signup)\/?$/i.test(_req.path)) {
     return failure(res, 400, 'Invalid authentication request');
   }
-  if (err.code === 'LIMIT_FILE_SIZE') return failure(res, 413, 'Maximum file size is 10 MB');
+  if (err.code === 'LIMIT_FILE_SIZE') return failure(res, 413, _req.path.startsWith('/api/documents') ? 'Maximum file size is 5 MB' : 'Maximum file size is 10 MB');
   if (typeof err.code === 'string' && err.code.startsWith('LIMIT_')) return failure(res, 400, 'Invalid upload');
   if (err.code === 'P2002') return failure(res, 409, 'Record already exists');
   if (err.code === 'P2025') return failure(res, 404, 'Record not found');

@@ -42,7 +42,7 @@ A Node.js + Express REST API powering an AI-driven career coaching platform. Fea
 | [src/repositories](src/repositories) | Prisma queries for API routes and transactional chat writes |
 | [src/lib](src/lib) | Prisma client, AI routing, credential envelopes, HTTP and validation helpers |
 | [mcp](mcp) | Custom tool executor and specialized agents |
-| [prisma/schema.prisma](prisma/schema.prisma) | Eight application tables, including replay protection |
+| [prisma/schema.prisma](prisma/schema.prisma) | Ten application tables, including replay protection |
 
 Follow a complete login or coaching request in [the application walkthrough](BACKEND_NOTES.md).
 
@@ -80,6 +80,62 @@ Reference documentation for the shared HTTP protocol:
 [Groq](https://console.groq.com/docs/openai),
 [OpenAI](https://platform.openai.com/docs/api-reference/embeddings/create) and
 [Ollama](https://docs.ollama.com/api/openai-compatibility).
+
+## Document retrieval and cited answers
+
+Use a Bearer token on all routes. The frontend has no document screen yet.
+The regular chat endpoint is unchanged. The document question endpoint is
+stateless and returns citations without storing document passages in chat history.
+
+| Method and path | Request and result |
+| --- | --- |
+| POST /api/documents | Multipart field document, one PDF, DOCX or UTF-8 TXT up to 5 MB. Returns 202 with document ID. Normalized duplicate content for the same owner returns 409. |
+| GET /api/documents | Own metadata including status and chunk counts. |
+| GET /api/documents/{id} | Single document status. Unknown or foreign ID returns 404. |
+| PUT /api/documents/{id} | Same upload format. Replaces text and invalidates prior chunks immediately. |
+| POST /api/documents/{id}/retry | Requeue a failed or ready document. Use after changing embedding models. |
+| DELETE /api/documents/{id} | Deletes the owned document and cascades to its chunks. |
+| POST /api/documents/search | JSON query, returns matching passages with cosine scores. |
+| POST /api/documents/ask | Same query, returns answer and sources. Each source has documentId, name, revision, position and quote. |
+
+Example request for search or ask. Omit optional fields to search all document types.
+
+~~~json
+{
+  "query": "What SQL topics should I practice?",
+  "kind": "txt",
+  "topK": 3,
+  "hybrid": true
+}
+~~~
+
+Pass an optional numeric documentId to restrict retrieval. Query length is 1 to
+2000 characters. Top K defaults to 5 and allows 1 to 10. Hybrid defaults to
+false. It adds a bounded PostgreSQL full-text bonus after cosine filtering.
+The score in the response remains the cosine similarity.
+
+### Processing and privacy
+
+Uploads persist extracted text in PostgreSQL, including when no embedding model
+is configured. Originals are parsed in memory and discarded. Text must be
+nonempty and at most 100000 UTF-16 units. Scanned PDFs need OCR elsewhere.
+Use non-sensitive samples for testing. Queued text will go to the configured
+embedding provider after setup and restart. Questions also go to the embedding
+provider. Retrieved passages go to the configured chat provider, potentially
+including fallbacks. Use only approved providers.
+
+Set AI_EMBEDDING_PROVIDER and AI_EMBEDDING_MODEL together as described above.
+The worker starts with the API when embeddings are enabled and polls every
+15 seconds while idle. Without them, documents remain queued and search/ask
+return 503. Answers also need a chat model. A failed job requires a retry.
+One worker runs per API process. Default RAG_CHUNK_SIZE is 1200 Unicode code
+points (400 to 2400), RAG_CHUNK_OVERLAP is 180 (0 to half the size), and
+RAG_MIN_SCORE is 0.35 (0 to 1). Tune these with representative questions.
+
+Run npm test for the isolated pgvector and parser fixtures. Run
+npm run test:rag:local against a migrated loopback database for HTTP and
+Prisma checks in a rolled-back transaction. The simulated provider failure
+deliberately produces one rag.index_failed event.
 
 ## Custom tool architecture
 
