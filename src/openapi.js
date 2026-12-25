@@ -88,6 +88,10 @@ function openapi(mode) {
   add('post', '/api/chat/message', 'Send a career coaching question', object({ ...message, provider: string }),
     { body: object({ content: { ...string, maxLength: 10000 } }), errors: [400, 503] });
 
+  add('get', '/api/agents/providers', 'Configured capabilities, no upstream call', object({
+    chatEnabled: boolean, embeddingsEnabled: boolean,
+    providers: array(object({ name: string, chat: boolean, embeddings: boolean })),
+  }));
   const agent = { description: 'Agent-specific JSON result' };
   for (const path of ['job-readiness', 'daily-plan', 'career-path']) {
     add('get', '/api/agents/' + path, 'Generate ' + path, agent, { errors: [503] });

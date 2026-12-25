@@ -9,6 +9,7 @@ const db = new URL(process.env.DATABASE_URL);
 assert.equal(db.hostname, '127.0.0.1');
 assert.equal(db.search, '');
 process.env.JWT_SECRET = randomUUID();
+process.env.AI_PROVIDERS = '';
 const { createApp } = await import('../src/index.js');
 const { default: prisma } = await import('../src/lib/prisma.js');
 const config = {
@@ -44,6 +45,15 @@ async function run(mode) {
     assert.equal((await me.json()).email, account.email);
     const headers = { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' };
     const api = 'http://127.0.0.1:' + server.address().port + '/api/';
+    const providers = await fetch(api + 'agents/providers', { headers });
+    assert.equal(providers.status, 200);
+    const capabilities = await providers.json();
+    assert.equal(capabilities.providers.length, 5);
+    assert.equal(capabilities.chatEnabled, false);
+    assert.equal((await fetch(api + 'agents/daily-plan', { headers })).status, 503);
+    assert.equal((await fetch(api + 'chat/message', {
+      method: 'POST', headers, body: JSON.stringify({ content: 'Hello' }),
+    })).status, 503);
     const saved = await fetch(api + 'profile', {
       method: 'PUT', headers, body: JSON.stringify({ skills: ['React', 'React'], dailyStudyHours: 2 }),
     });

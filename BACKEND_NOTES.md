@@ -27,11 +27,11 @@ One Node.js / Express application
          |                                      analysis, plans, goals, chat, replay IDs
          +-- Multer and document parsers -----> private uploads/ on server disk
          |
-         +-- AI functions and model router ---> Gemini / OpenRouter / Groq
+         +-- AI functions and agents -> model router -> configured providers
          |       |
          |       +-- requested tool --> user-scoped Prisma read --> tool result
          |
-         +-- specialized agents --------------> Gemini directly
+         +-- embedding request -> one pinned embedding provider and model
 ~~~
 
 This is a **single backend application**. HTTP handlers validate inputs. Services coordinate AI calls and business rules. Repositories own the database queries for the seven route modules. These functions share one Node process. The browser calls the API. Only the backend accesses PostgreSQL and the AI provider credentials. The provider can request a tool, but the application executes it.
@@ -84,7 +84,7 @@ This is the best feature to explain how the application connects AI to real user
 4. The model can use those pending goals to suggest a study session. The application calculates the percentage. The model writes the advice.
 5. After a valid reply arrives, Prisma saves the question and reply together in a transaction. A provider failure returns 503 and leaves no unanswered question in saved history. The database transaction starts after the external call, so it does not stay open while waiting for the model.
 
-**Where the AI features differ** — Chat lets a model request tools. Job readiness, career paths, daily planning and mock interviews use separate Gemini functions. The daily plan and interview responses have no dedicated history tables yet. Describe the current design as custom tool calling and specialized prompts. Standard MCP, vector retrieval and a coordinating multi-agent system remain future work.
+**Where the AI features differ** — Chat lets a model request tools. Job readiness, career paths, daily planning and mock interviews assemble their own context and use the same provider router. The daily plan and interview responses have no dedicated history tables yet. Describe the current design as custom tool calling and specialized prompts. Standard MCP, vector retrieval and a coordinating multi-agent system remain future work.
 
 ## Tell me about a bug you investigated
 
@@ -124,7 +124,26 @@ This is the best feature to explain how the application connects AI to real user
 
 **How do you find a failure?** Suppose a user reports that saving a profile failed. Ask for the request ID and time. A 400 may mean a field was invalid. A 503 can indicate database availability. An unexpected error returns a generic 500. The status log narrows the search but does not include stack traces or the original payload.
 
-**API reference** - Open [the running OpenAPI 3.0.3 document](http://localhost:3000/openapi.json). It describes 27 operations and selects the credential schema for the configured rollout mode. Use an OpenAPI viewer locally. Only the JSON document is served. The schemas for model-generated agent replies remain flexible.
+**API reference** - Open [the running OpenAPI 3.0.3 document](http://localhost:3000/openapi.json). It describes 28 operations and selects the credential schema for the configured rollout mode. Use an OpenAPI viewer locally. Only the JSON document is served. The schemas for model-generated agent replies remain flexible.
+
+## How I would explain Phase 4 in an interview
+
+> The original daily planner called Gemini directly. That meant adding a backup provider to chat still left daily planning dependent on one vendor. I moved provider selection, credentials, timeouts and retries into a shared adapter. Each feature prepares its own data and validates the result before returning it to React.
+
+### Follow a daily-plan request
+
+1. React calls GET /api/agents/daily-plan. The [route](src/routes/agents.js) authenticates the JWT and applies a per-user rate limit. When no chat provider is configured it returns 503 before reading personal data.
+2. The [planner](mcp/agents/dailyStudyPlanAgent.js) reads profile, progress and recent chat topics in parallel. A [prompt builder](src/ai/prompts.js) describes the study blocks the screen needs.
+3. The [router](src/lib/modelRouter.js) selects the first configured chat provider. The [adapter](src/ai/providers.js) translates the task into an HTTP request. The five services share a compatible protocol, so they can reuse transport code with separate model, endpoint and credential settings.
+4. Suppose the first provider returns 429 twice. With the defaults the server waits 250 ms before the retry, then tries the next eligible provider. Network failures, timeouts, HTTP 408 and selected 5xx responses also qualify. A bad credential stops the request. An invalid model answer fails validation. Neither triggers an automatic transfer to another provider.
+5. The [structured result parser](src/ai/structured.js) checks nested fields such as block type, topic and study hours. Valid JSON alone cannot guarantee a useful study plan. These checks establish shape and ranges, not factual accuracy. The plan remains transient.
+6. Each HTTP attempt emits an ai.request log with provider name, operation, attempt, latency and available token counts. A successful transport log means an upstream response arrived. Validation can still fail afterward. No prompt, answer, tool arguments or key is included.
+
+**What is different about chat?** The model can request up to four tool calls. Only declared tools run and the server supplies the authenticated user ID. After a tool executes, the router will not switch providers. This avoids handing tool results to another vendor. Upstream timeouts do not cancel a running database query.
+
+**Why separate embeddings?** Chat turns a question into text. An embedding model turns text into a vector. Two models can give the same sentence different coordinates, even at the same dimension. Pinning the embedding model keeps future document and question vectors comparable. Phase 4 exposes an internal embed function. Document indexing and retrieval belong to Phase 5.
+
+**How do I diagnose no AI response?** Check the authenticated provider status, then run `npm run ai:check` against configured model catalogs. Configuration, catalog reachability and a successful inference are three distinct checks. See [settings and fallback privacy](README.md#ai-configuration).
 
 ## Technical reference and phase records
 
@@ -321,9 +340,9 @@ on the first save and updates it on subsequent saves.
 | File handling | Multer accepts private PDF/DOCX uploads. The route validates files, extracts text and allows analysis retries without exposing raw text or file paths in the public response. | [Resume routes](src/routes/resume.js) |
 | Idempotency | A goal PATCH takes an explicit `completed` boolean. Repeating the same update preserves its completion time. | [Roadmap routes](src/routes/roadmap.js) |
 | Transactions | Chat saves the question and reply together after successful inference. A failed AI call leaves no unmatched question. | [Chat routes](src/routes/chat.js) |
-| Provider fallback | The router skips missing keys and tries the next configured provider on rate limits. Chat and text generation use Gemini, OpenRouter and Groq in order. | [Model router](src/lib/modelRouter.js) |
+| Provider fallback | The router skips missing keys and tries the next configured provider on rate limits. Chat and structured tasks follow the configured provider order. | [Model router](src/lib/modelRouter.js) |
 | Tool calling | The model can request profile, resume, roadmap or chat summaries. The router supplies the authenticated user ID. This is a custom executor. Standard MCP and RAG remain pending. | [Executor](mcp/executor.js) |
-| Specialized agents | Job readiness, daily planning, career paths and mock interviews call Gemini directly. The routes return 503 without its key. | [Agent routes](src/routes/agents.js) |
+| Specialized agents | Job readiness, daily planning, career paths and mock interviews share one provider service. The routes return 503 when no chat model is configured. | [Agent routes](src/routes/agents.js) |
 
 ## 7. Verify the flow yourself
 
@@ -407,6 +426,14 @@ The local-only database did not contain the original account. Applied only the r
 ### Phase 3 verification on Neon | 2026-12-25
 
 Applied only the six-index migration. PostgreSQL reported all six indexes valid and ready. Prisma schema validation passed, Neon migration status was current and all 21 regression tests passed. The earlier synthetic timings remain local measurements. To verify manually, sign in, request GET /api/chat/history?page=1&limit=10 and expect an array with at most ten messages from the signed-in account. A limit of 101 should return 400.
+
+### Phase 4 - Unified AI providers | 2026-12-25
+
+- Replaced direct Gemini calls and the old chat loops with one adapter and router. Added authenticated GET /api/agents/providers and the catalog check command. Existing React endpoint contracts remain unchanged.
+- Removed the Gemini-specific SDK. No new package, database change, paid subscription or environment edit. Both databases reported four migrations current.
+- 31 automated tests passed. Controlled HTTP responses covered all five providers, retries, context limits, usage, timeouts, embeddings, tool ownership and all eight structured tasks. These were not live model calls.
+- Real local PostgreSQL integration used a synthetic account with AI disabled in both auth modes. Verified provider status, 503 responses, unchanged chat history, encrypted login and profile persistence. The account and test records remain local.
+- Manual check: with no providers enabled, authenticated status should show chatEnabled false and embeddingsEnabled false. A daily plan request should return 503. Profile reading should still work. No configured credentials or running local model were available to verify real answers.
 
 ### Template for each future phase
 

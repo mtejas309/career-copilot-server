@@ -141,12 +141,12 @@ test('resume retrieval and retry are user-scoped, and private file paths/text ar
   });
 });
 
-test('agents enforce auth and validation before declining requests without Gemini', async t => {
-  const previous = process.env.GEMINI_API_KEY;
-  process.env.GEMINI_API_KEY = '';
+test('agents enforce auth and validation before declining requests without providers', async t => {
+  const previous = process.env.AI_PROVIDERS;
+  process.env.AI_PROVIDERS = '';
   t.after(() => {
-    if (previous === undefined) delete process.env.GEMINI_API_KEY;
-    else process.env.GEMINI_API_KEY = previous;
+    if (previous === undefined) delete process.env.AI_PROVIDERS;
+    else process.env.AI_PROVIDERS = previous;
   });
   const app = express();
   app.use(express.json(), require('../src/routes/agents'));

@@ -1,6 +1,6 @@
 # AI Career Copilot — Backend Server
 
-A Node.js + Express REST API powering an AI-driven career coaching platform. Features resume analysis, personalized roadmap generation, and an custom tool-assisted AI mentor chat.
+A Node.js + Express REST API powering an AI-driven career coaching platform. Features resume analysis, personalized roadmap generation, and a custom tool-assisted AI mentor chat.
 
 ---
 
@@ -15,7 +15,7 @@ A Node.js + Express REST API powering an AI-driven career coaching platform. Fea
 | Authentication | JWT + bcryptjs |
 | File Uploads | Multer |
 | Resume Parsing | pdf-parse + mammoth |
-| AI | Google Gemini API |
+| AI | Gemini, OpenRouter, Groq, OpenAI and local Ollama |
 | AI Architecture | Custom MCP-style tool executor |
 
 ---
@@ -54,6 +54,32 @@ follows the configured auth mode. Keep real credentials and tokens out of extern
 All API paths remain under /api. Successful responses retain their original JSON shapes.
 Failures have an error string. Use the X-Request-Id response header to find a request
 in the structured server logs. GET /health checks the process only.
+
+## AI configuration
+
+All AI settings are server-side. Restart Node after changes. Leave credentials and local model names unset to keep inference disabled. The authenticated GET /api/agents/providers reports configuration only. Run `npm run ai:check` to check model catalogs for configured providers. This issues GET requests with no prompts. A listed model still needs a real inference test for permissions, quota and tool support.
+
+| Variable | Behavior |
+| --- | --- |
+| AI_PROVIDERS | Ordered comma-separated chat allowlist. Defaults to gemini,openrouter,groq,ollama. An empty string disables chat and structured generation. |
+| GEMINI_API_KEY, OPENROUTER_API_KEY, GROQ_API_KEY, OPENAI_API_KEY | Private credentials for the matching hosted provider. OpenAI chat also needs openai in the allowlist. |
+| GEMINI_CHAT_MODEL, OPENROUTER_CHAT_MODEL, GROQ_CHAT_MODEL, OPENAI_CHAT_MODEL | Optional model overrides. Check [defaults](src/ai/providers.js) against the models available to your account. |
+| OLLAMA_CHAT_MODEL | Exact installed model tag for the loopback Ollama server on port 11434. Choose a tool-capable model for chat. |
+| AI_EMBEDDING_PROVIDER, AI_EMBEDDING_MODEL | Set together. Supported choices are gemini, openrouter, openai and ollama. No automatic switching between embedding spaces. |
+| AI_TIMEOUT_MS | Per-attempt timeout, 100 to 120000 ms. Default 15000. Shared upstream request budget of 70 seconds per operation. |
+| AI_RETRIES | Additional attempts per request, 0 to 3. Default 1. Backoff starts at 250 ms and doubles. |
+| AI_CONTEXT_CHARS | Chat history character budget, 10000 to 100000. Default 32000, up to 20 messages including the latest question. |
+
+To use only local models, install the desired models separately, set AI_PROVIDERS to ollama and set OLLAMA_CHAT_MODEL to the installed chat tag. Leave embedding settings unset until needed. No model downloads occur during installation.
+
+Hosted providers can charge for requests, including retries. Configure only providers approved to receive the data. A retryable error before tool use can send the original prompt, including resume text or conversation, to the next configured provider. To prevent cross-provider fallback, specify one provider. Token and timing logs go to stdout. Missing usage counts are null.
+
+Reference documentation for the shared HTTP protocol:
+[Gemini](https://ai.google.dev/gemini-api/docs/openai),
+[OpenRouter](https://openrouter.ai/docs/api/reference/overview),
+[Groq](https://console.groq.com/docs/openai),
+[OpenAI](https://platform.openai.com/docs/api-reference/embeddings/create) and
+[Ollama](https://docs.ollama.com/api/openai-compatibility).
 
 ## Custom tool architecture
 

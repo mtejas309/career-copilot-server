@@ -1,220 +1,97 @@
-const { GoogleGenerativeAI } = require('@google/generative-ai');
+const { config, adapter, ProviderError } = require('../ai/providers');
 
-// Wave order: Gemini → OpenRouter → Groq
-const WAVE = [
-  {
-    name: 'gemini',
-    textModel: 'gemini-2.0-flash-lite',
-    chatModel: 'gemini-2.0-flash-lite',
-  },
-  {
-    name: 'openrouter',
-    baseUrl: 'https://openrouter.ai/api/v1',
-    apiKeyEnv: 'OPENROUTER_API_KEY',
-    textModel: 'meta-llama/llama-3.3-70b-instruct:free',
-    chatModel: 'meta-llama/llama-3.3-70b-instruct:free',
-  },
-  {
-    name: 'groq',
-    baseUrl: 'https://api.groq.com/openai/v1',
-    apiKeyEnv: 'GROQ_API_KEY',
-    textModel: 'llama-3.3-70b-versatile',
-    chatModel: 'llama-3.3-70b-versatile',
-  },
-];
-
-function isRateLimit(err) {
-  if (!err) return false;
-  if (err.status === 429 || err.httpStatus === 429 || err.statusCode === 429) return true;
-  const msg = (err.message || '').toLowerCase();
-  return msg.includes('429') || msg.includes('resource_exhausted') || msg.includes('rate limit') || msg.includes('quota');
+function context(history, budget) {
+  const messages = [];
+  for (const row of history.slice(-20).reverse()) {
+    if (row.content.length > budget) break;
+    messages.unshift({ role: row.role === 'assistant' ? 'assistant' : 'user', content: row.content });
+    budget -= row.content.length;
+  }
+  if (!messages.length) throw new ProviderError('context_limit');
+  return messages;
 }
 
-function isProviderAvailable(provider) {
-  if (provider.name === 'gemini') return !!process.env.GEMINI_API_KEY;
-  return !!process.env[provider.apiKeyEnv];
-}
+function createRouter(env = process.env, dependencies = {}) {
+  const settings = config(env);
+  const providers = settings.chat.map(p => ({ name: p.name, api: adapter(p, settings, dependencies) }));
 
-// Gemini: simple text generation
-async function geminiGenerateText(model) {
-  return async (prompt) => {
-    const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-    const m = genAI.getGenerativeModel({ model });
-    const result = await m.generateContent(prompt);
-    return result.response.text().trim();
+  async function complete(initial, declarations = [], execute, userId) {
+    const deadline = Date.now() + 70000;
+    const allowed = new Set(declarations.map(d => d.name));
+    const tools = declarations.length ? declarations.map(({ name, description }) => ({
+      type: 'function', function: { name, description, parameters: { type: 'object', properties: {} } },
+    })) : undefined;
+    for (const { name, api } of providers) {
+      const messages = [...initial];
+      let calls = 0;
+      try {
+        for (;;) {
+          const data = await api.chat(messages, tools, deadline);
+          const message = data.choices?.[0]?.message;
+          if (!message?.tool_calls?.length) {
+            const text = message?.content;
+            if (typeof text !== 'string' || !text.trim() || text.length > 100000) {
+              throw new ProviderError('invalid_response');
+            }
+            return { text: text.trim(), provider: name };
+          }
+          if (!Array.isArray(message.tool_calls) || calls + message.tool_calls.length > 4) {
+            throw new ProviderError('tool_limit');
+          }
+          messages.push(message);
+          for (const call of message.tool_calls) {
+            const tool = call.function?.name;
+            if (!allowed.has(tool) || !call.id || !Number.isSafeInteger(userId) || userId <= 0) {
+              throw new ProviderError('invalid_tool');
+            }
+            calls++;
+            // These four read-only tools need only the authenticated identity.
+            const content = JSON.stringify(await execute(tool, { userId }));
+            messages.push({ role: 'tool', tool_call_id: call.id,
+              content: content.length <= 8000 ? content : '{"error":"Tool result too large"}' });
+          }
+        }
+      } catch (err) {
+        if (!err.retryable || calls) throw err;
+      }
+    }
+    throw new ProviderError(providers.length ? 'exhausted' : 'disabled');
+  }
+
+  async function embed(input) {
+    const provider = settings.embedding;
+    if (!provider) throw new ProviderError('embeddings_disabled');
+    if (typeof input !== 'string' || !input.trim() || input.length > 32000) throw new ProviderError('invalid_input');
+    const result = await adapter(provider, settings, dependencies).embed(input);
+    const vector = result.data?.[0]?.embedding;
+    if (!Array.isArray(vector) || !vector.length || !vector.every(Number.isFinite)) {
+      throw new ProviderError('invalid_embedding');
+    }
+    return { vector, provider: provider.name, model: settings.embeddingModel };
+  }
+
+  return {
+    async checkAvailability() {
+      const enabled = settings.providers.filter(p => p.chat || p.embeddings);
+      return Promise.all(enabled.map(async p => {
+        try {
+          const models = await adapter(p, settings, dependencies).models();
+          const listed = id => models.data.some(model => model.id === id);
+          return { name: p.name, reachable: true, chatListed: p.chat && listed(p.model),
+            embeddingListed: p.embeddings && listed(settings.embeddingModel) };
+        } catch {
+          return { name: p.name, reachable: false };
+        }
+      }));
+    },
+    status: () => ({ chatEnabled: !!providers.length, embeddingsEnabled: !!settings.embedding,
+      providers: settings.providers.map(({ name, chat, embeddings }) => ({ name, chat, embeddings })) }),
+    generateText: prompt => complete([{ role: 'user', content: prompt }]),
+    generateWithTools: (history, system, declarations, execute, userId) =>
+      complete([{ role: 'system', content: system }, ...context(history, settings.context)], declarations, execute, userId),
+    embed,
   };
 }
 
-// OpenAI-compatible: simple text generation
-async function openaiGenerateText(baseUrl, apiKey, model, prompt) {
-  const res = await fetch(`${baseUrl}/chat/completions`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model, messages: [{ role: 'user', content: prompt }] }),
-  });
-  if (!res.ok) {
-    const err = new Error(`${baseUrl} error: ${res.status}`);
-    err.status = res.status;
-    throw err;
-  }
-  const data = await res.json();
-  return data.choices[0].message.content.trim();
-}
-
-// Generate plain text with wave fallback
-async function generateText(prompt) {
-  let lastError;
-  for (const provider of WAVE) {
-    if (!isProviderAvailable(provider)) {
-      continue;
-    }
-    try {
-      let text;
-      if (provider.name === 'gemini') {
-        const fn = await geminiGenerateText(provider.textModel);
-        text = await fn(prompt);
-      } else {
-        text = await openaiGenerateText(
-          provider.baseUrl,
-          process.env[provider.apiKeyEnv],
-          provider.textModel,
-          prompt
-        );
-      }
-      return { text, provider: provider.name };
-    } catch (err) {
-      if (isRateLimit(err)) {
-        lastError = err;
-        continue;
-      }
-      throw err;
-    }
-  }
-  throw new Error(`All providers exhausted. Last error: ${lastError?.message}`);
-}
-
-// Convert Gemini functionDeclarations to OpenAI tools format
-function toOpenAITools(functionDeclarations) {
-  return functionDeclarations.map((decl) => ({
-    type: 'function',
-    function: { name: decl.name, description: decl.description, parameters: decl.parameters },
-  }));
-}
-
-// Gemini agentic loop with MCP tools
-async function runGeminiChat(history, systemInstruction, toolDeclarations, executeToolFn, userId) {
-  const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-  const modelWithTools = genAI.getGenerativeModel({
-    model: WAVE[0].chatModel,
-    tools: [{ functionDeclarations: toolDeclarations }],
-  });
-
-  const chatHistory = history.slice(0, -1).map((m) => ({
-    role: m.role === 'assistant' ? 'model' : 'user',
-    parts: [{ text: m.content }],
-  }));
-
-  const chat = modelWithTools.startChat({ history: chatHistory, systemInstruction });
-  const lastMessage = history[history.length - 1];
-
-  let result = await chat.sendMessage(lastMessage.content);
-  let response = result.response;
-
-  while (response.functionCalls && response.functionCalls().length > 0) {
-    const toolResults = [];
-    for (const call of response.functionCalls()) {
-      const toolResult = await executeToolFn(call.name, { ...call.args, userId });
-      toolResults.push({ functionResponse: { name: call.name, response: toolResult } });
-    }
-    result = await chat.sendMessage(toolResults);
-    response = result.response;
-  }
-
-  return response.text();
-}
-
-// OpenAI-compatible agentic loop with tool calling
-async function runOpenAIChat(baseUrl, apiKey, model, messages, openAITools, executeToolFn, userId) {
-  const currentMessages = [...messages];
-
-  while (true) {
-    const res = await fetch(`${baseUrl}/chat/completions`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model, messages: currentMessages, tools: openAITools, tool_choice: 'auto' }),
-    });
-
-    if (!res.ok) {
-      const err = new Error(`${baseUrl} error: ${res.status}`);
-      err.status = res.status;
-      throw err;
-    }
-
-    const data = await res.json();
-    const message = data.choices[0].message;
-
-    if (!message.tool_calls || message.tool_calls.length === 0) {
-      return message.content;
-    }
-
-    currentMessages.push(message);
-
-    for (const toolCall of message.tool_calls) {
-      const args = JSON.parse(toolCall.function.arguments);
-      const result = await executeToolFn(toolCall.function.name, { ...args, userId });
-      currentMessages.push({
-        role: 'tool',
-        tool_call_id: toolCall.id,
-        content: JSON.stringify(result),
-      });
-    }
-  }
-}
-
-// Agentic chat with tool use and wave fallback
-async function generateWithTools(history, systemInstruction, toolDeclarations, executeToolFn, userId) {
-  const openAITools = toOpenAITools(toolDeclarations);
-  const systemText = systemInstruction.parts[0].text;
-
-  // Build OpenAI-format messages for non-Gemini providers
-  const openAIMessages = [
-    { role: 'system', content: systemText },
-    ...history.map((m) => ({
-      role: m.role === 'assistant' ? 'assistant' : 'user',
-      content: m.content,
-    })),
-  ];
-
-  let lastError;
-  for (const provider of WAVE) {
-    if (!isProviderAvailable(provider)) {
-      continue;
-    }
-    try {
-      let text;
-      if (provider.name === 'gemini') {
-        text = await runGeminiChat(history, systemInstruction, toolDeclarations, executeToolFn, userId);
-      } else {
-        text = await runOpenAIChat(
-          provider.baseUrl,
-          process.env[provider.apiKeyEnv],
-          provider.chatModel,
-          openAIMessages,
-          openAITools,
-          executeToolFn,
-          userId
-        );
-      }
-      return { text, provider: provider.name };
-    } catch (err) {
-      if (isRateLimit(err)) {
-        lastError = err;
-        continue;
-      }
-      throw err;
-    }
-  }
-  throw new Error(`All providers exhausted. Last error: ${lastError?.message}`);
-}
-
-module.exports = { generateText, generateWithTools };
+const router = createRouter();
+module.exports = { createRouter, ...router };

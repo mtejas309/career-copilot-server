@@ -8,18 +8,20 @@ const { dailyStudyPlanAgent } = require('../../mcp/agents/dailyStudyPlanAgent');
 const { generateInterviewQuestions, evaluateAnswer, generateInterviewSummary } = require('../../mcp/agents/mockInterviewAgent');
 const { careerPathAgent } = require('../../mcp/agents/careerPathAgent');
 
+const routerAI = require('../lib/modelRouter');
 const aiLimit = userLimit(20);
 
 function agent(run, args = req => [req.userId]) {
   return [requireAuth, aiLimit, action(async req => {
     const values = args(req);
     const unavailable = 'Agent unavailable. Please try again later.';
-    check(process.env.GEMINI_API_KEY?.trim(), 503, unavailable);
+    check(routerAI.status().chatEnabled, 503, unavailable);
     try { return await run(...values); }
     catch { throw new HttpError(503, unavailable); }
   })];
 }
 
+router.get('/providers', requireAuth, action(() => routerAI.status()));
 router.get('/job-readiness', agent(jobReadinessAgent));
 router.get('/daily-plan', agent(dailyStudyPlanAgent));
 router.get('/career-path', agent(careerPathAgent));

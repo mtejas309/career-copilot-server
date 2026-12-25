@@ -13,49 +13,29 @@ const tools = {
   getChatHistorySummary,
 };
 
-// Gemini function declarations — tells AI what tools exist and what params they take
+// The server supplies the authenticated identity.
 const toolDeclarations = [
   {
     name: 'getUserProfile',
     description: 'Get the user profile including education, skills, interests, career goal, salary goal, and study hours.',
-    parameters: {
-      type: 'OBJECT',
-      properties: { userId: { type: 'NUMBER', description: 'The user ID' } },
-      required: ['userId'],
-    },
   },
   {
     name: 'getResumeAnalysis',
     description: 'Get the AI analysis of the user resume including strengths, weaknesses, skill gaps, and recommendations.',
-    parameters: {
-      type: 'OBJECT',
-      properties: { userId: { type: 'NUMBER', description: 'The user ID' } },
-      required: ['userId'],
-    },
   },
   {
     name: 'getRoadmapProgress',
     description: 'Get the user roadmap progress including completed goals, pending goals, and progress percentage.',
-    parameters: {
-      type: 'OBJECT',
-      properties: { userId: { type: 'NUMBER', description: 'The user ID' } },
-      required: ['userId'],
-    },
   },
   {
     name: 'getChatHistorySummary',
     description: 'Get a summary of the user recent chat history including common topics and recent questions.',
-    parameters: {
-      type: 'OBJECT',
-      properties: { userId: { type: 'NUMBER', description: 'The user ID' } },
-      required: ['userId'],
-    },
   },
 ];
 
 async function executeTool(name, args) {
   const tool = tools[name];
-  if (!tool) throw new Error(`Unknown MCP tool: ${name}`);
+  if (!Object.hasOwn(tools, name)) throw new Error(`Unknown MCP tool: ${name}`);
   return await tool(args);
 }
 
