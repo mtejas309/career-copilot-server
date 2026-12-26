@@ -1,4 +1,4 @@
-# AI Career Copilot — Backend Server
+# Roleward — Backend Server
 
 A Node.js + Express REST API powering an AI-driven career coaching platform. Features resume analysis, personalized roadmap generation, and a custom tool-assisted AI mentor chat.
 

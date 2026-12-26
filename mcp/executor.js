@@ -10,7 +10,7 @@ async function withTools(userId, names, operation, options = {}) {
   if (scope && scope.userId !== userId) throw new Error('Account mismatch');
   const { timeoutMs = 10000, log = write, registry = tools } = options;
   const server = createServer(userId, names, options);
-  const client = new Client({ name: 'career-copilot-backend', version: '1.0.0' });
+  const client = new Client({ name: 'roleward-backend', version: '1.0.0' });
   const [serverSide, clientSide] = InMemoryTransport.createLinkedPair();
   try {
     await server.connect(serverSide);

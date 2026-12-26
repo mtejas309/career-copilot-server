@@ -198,7 +198,7 @@ function openapi(mode) {
   add('get', '/api/admin/stats', 'Admin only. Platform totals',
     object({ totalUsers: integer, totalResumes: integer, totalRoadmaps: integer, totalMessages: integer }));
   return {
-    openapi: '3.0.3', info: { title: 'AI Career Copilot', version: '1.0.0' }, paths,
+    openapi: '3.0.3', info: { title: 'Roleward API', version: '1.0.0' }, paths,
     security: [{ bearer: [] }],
     components: { schemas, securitySchemes: { bearer: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' } } },
   };

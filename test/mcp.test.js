@@ -29,7 +29,7 @@ test('SDK handshake, discovery and calls enforce schema and scope at the server'
   t.after(async () => { await client.close(); await server.close(); });
   await server.connect(a);
   await client.connect(b);
-  assert.equal(client.getServerVersion().name, 'career-copilot');
+  assert.equal(client.getServerVersion().name, 'roleward');
   const list = await client.listTools();
   assert.deepEqual(list.tools.map(t => t.name), names);
   assert.equal(list.tools[0].inputSchema.additionalProperties, false);

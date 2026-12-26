@@ -1,10 +1,10 @@
-# AI Career Copilot | Application walkthrough for interviews
+# Roleward | Application walkthrough for interviews
 
 **How to use these notes** — Start with the one-minute answer. Draw the architecture from memory. Then walk through one user's journey. Use the technical reference below when the interviewer asks for implementation details.
 
 ## Tell me about your project
 
-> AI Career Copilot helps a job seeker decide what to learn next. Imagine someone who knows React and wants to become a full-stack developer. They can save that goal, upload a resume, generate a weekly learning plan and track completed tasks. When they ask the coach what to study tonight, the coach can look up the tasks they still have open.
+> Roleward helps a job seeker decide what to learn next. Imagine someone who knows React and wants to become a full-stack developer. They can save that goal, upload a resume, generate a weekly learning plan and track completed tasks. When they ask the coach what to study tonight, the coach can look up the tasks they still have open.
 >
 > I built the application with React, an Express API and PostgreSQL through Prisma. The backend owns user identity, permissions and saved progress. The AI provider handles tasks like analyzing resume text and drafting a plan. One design decision was to keep progress tracking independent of the model. If the provider goes down, the user can still open an existing plan and complete a task.
 
@@ -638,6 +638,10 @@ A long conversation delayed the first screen. I measured the request, used the e
 - Testing passed with 59 backend tests, 22 frontend logic tests, 10 UI tests, 12 browser tests and a production build. The isolated local journey covered real HTTP, Chrome, database reads, cursor isolation, equal timestamps, deleted anchors, auth, files, agent retries and RAG. AI was simulated. Unit tests include MCP, provider fallback and timeout paths.
 - With 2,000 synthetic messages, the initial body fell from 668,787 to 13,759 bytes. At 16 concurrent requests, chat p95 changed from 379 ms to 67 and 102 ms in two optimized runs. The controlled rate-limit burst produced 14 expected 429 responses. See [the performance report](PERFORMANCE.md) for setup, limitations and the local fixture cleanup.
 - Manual check. Load an older page in the dashboard and AI Mentor. The previous first visible message should stay in view. Send a new message and verify the latest turn appears. Hosted performance and live provider latency remain unmeasured.
+
+### Roleward branding (2026-12-26)
+
+The frontend, browser icons and OpenAPI title use Roleward. MCP discovery now reports roleward and its client identifies as roleward-backend. Existing routes, tool names, database records and local workspace paths are unchanged.
 
 ### Template for each future phase
 

@@ -5,7 +5,7 @@ const error = message => ({ isError: true, content: [{ type: 'text', text: messa
 
 function createServer(userId, names, { registry = tools, timeoutMs = 10000 } = {}) {
   if (!Number.isInteger(userId) || userId <= 0 || userId > 2147483647) throw new Error('Authentication required');
-  const server = new McpServer({ name: 'career-copilot', version: '1.0.0' });
+  const server = new McpServer({ name: 'roleward', version: '1.0.0' });
   for (const name of names) {
     if (!Object.hasOwn(registry, name)) throw new Error('Unknown tool');
     const { description, inputSchema, outputSchema, run } = registry[name];
