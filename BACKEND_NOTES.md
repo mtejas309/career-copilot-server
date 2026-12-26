@@ -401,6 +401,8 @@ insecure requests. Configure `CORS_ORIGINS` for the deployed frontend.
 
 ## 5. Authentication versus authorization
 
+Every protected operation now has an anonymous-access regression check. Admin permissions come from the current database role. Both CI workflows include a high-severity dependency audit.
+
 Imagine two students, A and B. A logs in and sends `PUT /api/profile` with
 new skills. The token identifies A. The [profile route](src/routes/profile.js)
 uses `req.userId` for both the lookup and creation. A user ID supplied in
@@ -618,6 +620,15 @@ The router prepends a system instruction separating untrusted data from commands
 - Added ai_daily_usage through 20261226002000_ai_daily_usage on temporary local PostgreSQL and Neon. Prior checksums matched. Direct exhausted requests return 429 with Retry-After. The shared React error helper explains the midnight UTC reset. Resume saves can still succeed with analysis pending. Background jobs can enter failed state and require retry.
 - Passed 56 backend tests and 22 frontend logic tests. Chrome and PostgreSQL integration passed with synthetic users and mocked models. A simulated provider retry used the second allowance, the next attempt was blocked before transmission, another account could still call and a prior date reset correctly. No live model safety evaluation or paid traffic.
 - Manual check on an isolated account. Set a low limit, exhaust it with model requests and verify the reset message and unaffected profile reads.
+
+### Phase 9.3 - Permission checks and dependency verification (2026-12-26)
+
+A signed token can establish identity while the database role still denies an operation. The Express regression test enumerates the OpenAPI contract and checks that all 55 protected operations return 401 without authentication. Admin routes must reject a user with a normal database role even if the signed fixture claims an admin role. The credentialed preflight regression checks the configured browser origin and rejects an unrelated origin. The existing two-account local journeys exercise resource ownership with real PostgreSQL.
+
+- Initial npm audit reports flagged 18 backend and 25 frontend packages. Updated both lockfiles, aligned Prisma CLI, adapter and client at 7.10.1, and scoped overrides to effect under @prisma/config and mysql2 under Prisma. Revisit those pins with future Prisma upgrades. Both final npm audits reported zero known vulnerabilities at verification time. This covers registry advisories, not all application risks.
+- Both .github/workflows/ci.yml files now run npm audit --audit-level=high. Frontend CI also runs logic and component tests. The local commands passed. Hosted CI was not triggered. No new database schema or API contract in this subphase.
+- Final local checks passed with 58 backend tests, Prisma validation, 22 frontend logic tests, 10 UI tests, 10 browser tests and a production build. The temporary database journey exercised real local Chrome, Express and PostgreSQL with synthetic records and simulated AI. The existing login page rendered and the running server returned 401 for missing access and refresh credentials, 403 for logout without the session header.
+- Manual release check. Repeat npm audit in both repositories and verify sign-in and cookie renewal in the intended hosted browser environment. Live provider behavior, a deployed cross-site cookie check, credential rotation and production monitoring remain outside these test results.
 
 ### Template for each future phase
 

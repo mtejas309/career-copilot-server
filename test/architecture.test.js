@@ -189,3 +189,46 @@ test('pool size must be bounded', () => {
   assert.equal(poolSettings({ DB_POOL_MAX: '5' }).max, 5);
   assert.throws(() => poolSettings({ DB_POOL_MAX: '0' }));
 });
+
+test('all protected operations reject anonymous access and all admin operations reject ordinary accounts', async t => {
+  const { get } = await fixture(t);
+  const spec = openapi('required');
+  const headers = { Authorization: 'Bearer ' + jwt.sign({
+    userId: 1, sid: randomUUID(), kind: 'access', role: 'admin',
+  }, process.env.JWT_SECRET, { expiresIn: 900 }) };
+  const original = prisma.user.findUnique;
+  prisma.user.findUnique = async () => ({ id: 1, role: 'user' });
+  t.after(() => { prisma.user.findUnique = original; });
+  const publicPaths = new Set(['/health', '/api/auth/public-key', '/api/auth/login', '/api/auth/signup',
+    '/api/auth/logout', '/api/auth/refresh']);
+  let checked = 0;
+  for (const [path, operations] of Object.entries(spec.paths)) {
+    if (publicPaths.has(path)) continue;
+    const url = path.replace(/\{[^}]+\}/g, '1');
+    for (const operation of Object.keys(operations)) {
+      const method = operation.toUpperCase();
+      const result = await get(url, { method });
+      assert.equal(result.status, 401, method + ' ' + path);
+      assert.equal(result.headers.get('cache-control'), 'no-store');
+      if (path.startsWith('/api/admin/')) {
+        assert.equal((await get(url, { method, headers })).status, 403, method + ' ' + path);
+      }
+      checked++;
+    }
+  }
+  assert.ok(checked > 30);
+});
+
+test('credentialed CORS accepts only an allowed browser origin for session requests', async t => {
+  const { get } = await fixture(t);
+  const preflight = origin => get('/api/auth/refresh', { method: 'OPTIONS', headers: {
+    Origin: origin, 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'X-Session',
+  } });
+  const allowed = await preflight('http://localhost:5173');
+  assert.equal(allowed.status, 204);
+  assert.equal(allowed.headers.get('access-control-allow-credentials'), 'true');
+  assert.match(allowed.headers.get('access-control-allow-headers'), /X-Session/i);
+  const blocked = await preflight('https://other.invalid');
+  assert.equal(blocked.status, 403);
+  assert.equal(blocked.headers.get('access-control-allow-origin'), null);
+});
