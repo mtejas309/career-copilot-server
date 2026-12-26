@@ -79,6 +79,7 @@ async function run(tx) {
     return res.json();
   }
   try {
+    await require('./localQuota')(tx, owner, other);
     await require('./localSessions')(base, tx, owner);
     if (process.argv.includes('--journey')) await require('./localJourney')(base);
     await request('GET', '', 401, null, null);

@@ -13,7 +13,7 @@ async function requireAuth(req, res, next) {
   });
   if (!row) return failure(res, 401, 'Session expired');
   req.userId = payload.userId;
-  next();
+  return require('../ai/quota').run(payload.userId, next);
 }
 
 module.exports = { requireAuth };

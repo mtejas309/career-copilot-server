@@ -26,6 +26,7 @@ function poolSettings(env = process.env) {
 function validateStartup(env, local) {
   const config = settings(env, local);
   poolSettings(env);
+  require('./ai/quota').limit(env);
   if (!URL.canParse(env.DATABASE_URL)) throw new Error('Invalid DATABASE_URL');
   const url = new URL(env.DATABASE_URL);
   if (!['postgres:', 'postgresql:'].includes(url.protocol) || !url.hostname ||

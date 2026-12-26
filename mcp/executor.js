@@ -6,6 +6,8 @@ const write = row => console.log(JSON.stringify(row));
 
 // One authenticated operation owns both ends. No shared user identity or public listener.
 async function withTools(userId, names, operation, options = {}) {
+  const scope = require('../src/ai/quota').current();
+  if (scope && scope.userId !== userId) throw new Error('Account mismatch');
   const { timeoutMs = 10000, log = write, registry = tools } = options;
   const server = createServer(userId, names, options);
   const client = new Client({ name: 'career-copilot-backend', version: '1.0.0' });

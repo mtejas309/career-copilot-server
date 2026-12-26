@@ -22,6 +22,7 @@ model User {
   role         String   @default("user")
   createdAt    DateTime @default(now()) @map("created_at")
 
+  aiUsage      AiDailyUsage?
   sessions     AuthSession[]
   profile      Profile?
   resumes      Resume[]
@@ -245,4 +246,13 @@ model AuthSession {
   @@index([userId])
   @@index([expiresAt])
   @@map("auth_sessions")
+}
+
+model AiDailyUsage {
+  userId Int      @id @map("user_id")
+  user   User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  day    DateTime @db.Date
+  calls  Int
+
+  @@map("ai_daily_usage")
 }

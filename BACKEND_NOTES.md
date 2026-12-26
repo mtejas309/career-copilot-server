@@ -79,7 +79,7 @@ Suppose the first goal is "Build an Express endpoint." Checking it sends `PATCH 
 This is the best feature to explain how the application connects AI to real user data.
 
 1. The [chat handler](src/routes/chat.js) validates the message. The [chat service](src/services/chat.js) normally loads four prior messages for this user. English recall cues such as "earlier" or "recap" allow up to 19. The router adds the full new question and drops older messages as needed for its character budget.
-2. The [model router](src/lib/modelRouter.js) sends the conversation and available tool descriptions to a configured provider. The model can request a progress lookup.
+2. Each authenticated provider attempt reserves one daily allowance unit. The server treats retrieved text as untrusted and checks tool ownership. The [model router](src/lib/modelRouter.js) sends the conversation and available tool descriptions to a configured provider. The model can request a progress lookup.
 3. The server supplies the authenticated user ID when calling the [tool executor](mcp/executor.js). The [progress tool](mcp/tools/getRoadmapProgress.js) reads the latest plan and computes progress. If three of eight goals are complete, it reports 38% after rounding and identifies the first week with unfinished goals.
 4. The model can use those pending goals to suggest a study session. The application calculates the percentage. The model writes the advice.
 5. After a valid reply arrives, Prisma saves the question and reply together in a transaction. A provider failure returns 503 and leaves no unanswered question in saved history. The database transaction starts after the external call, so it does not stay open while waiting for the model.
@@ -608,6 +608,16 @@ A copied bearer used to survive logout. The API now issues a short-lived access 
 - Migration 20261226001000_auth_sessions passed on an isolated database and was applied to Neon after checking nine earlier migration checksums. Local HTTP, synthetic Chrome signup, reload, login, logout, rotation, reuse, ownership and CSRF checks passed with local PostgreSQL. No live account login or public deployment was attempted.
 - Automated results included 54 backend tests, 22 frontend logic tests, 10 UI tests, 10 mocked browser tests and the frontend production build. AI responses in local journeys use fixtures. Production browser cookie acceptance remains to be checked after deployment.
 - Manual verification. Sign in, reload a dashboard, confirm the refresh request succeeds and inspect the cookie flags without copying the values. Log out and reload a protected URL. Expect the login screen.
+
+### Phase 9.2 - AI call limits and tool isolation (2026-12-26)
+
+The authenticated request carries the verified account through AsyncLocalStorage. The embedding worker uses the document owner. Before each outbound model POST, including retries and embeddings, src/ai/providers.js reserves a unit in PostgreSQL. A single upsert resets the account counter on a new UTC date and stops increments at AI_DAILY_CALL_LIMIT. The default is 100 attempts per account. Model discovery and standalone operator diagnostics are outside this user quota. The limit counts attempts, not tokens or cost. Multiple accounts still share the upstream provider limits.
+
+The router prepends a system instruction separating untrusted data from commands. Model tool calls and MCP executor operations reject mismatched authenticated owners in addition to existing request-scoped allowlists and schemas. These reduce risk but cannot guarantee that a model will always ignore malicious text.
+
+- Added ai_daily_usage through 20261226002000_ai_daily_usage on temporary local PostgreSQL and Neon. Prior checksums matched. Direct exhausted requests return 429 with Retry-After. The shared React error helper explains the midnight UTC reset. Resume saves can still succeed with analysis pending. Background jobs can enter failed state and require retry.
+- Passed 56 backend tests and 22 frontend logic tests. Chrome and PostgreSQL integration passed with synthetic users and mocked models. A simulated provider retry used the second allowance, the next attempt was blocked before transmission, another account could still call and a prior date reset correctly. No live model safety evaluation or paid traffic.
+- Manual check on an isolated account. Set a low limit, exhaust it with model requests and verify the reset message and unaffected profile reads.
 
 ### Template for each future phase
 

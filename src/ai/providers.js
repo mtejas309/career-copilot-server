@@ -66,6 +66,7 @@ function adapter(provider, settings, { request = fetch, log = data => console.lo
     const started = performance.now();
     const remaining = deadline - Date.now();
     if (remaining <= 0) throw new ProviderError('deadline');
+    if (body) await require('./quota').reserve();
     const signal = AbortSignal.timeout(Math.min(remaining, settings.timeout));
     let usage, outcome = 'invalid_response';
     try {

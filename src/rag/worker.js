@@ -26,7 +26,7 @@ async function processOne(client = db, encode = embed, options = settings(), tar
     for (const content of split(doc.text, options)) {
       const renewed = await client.document.updateMany({ where, data: { leasedAt: new Date() } });
       if (!renewed.count) return true;
-      const { vector, provider, model } = await encode(content);
+      const { vector, provider, model } = await require('../ai/quota').run(doc.userId, () => encode(content));
       validateVector(vector);
       const first = rows[0];
       if (first && (first.embedding.length !== vector.length || first.model !== model ||
