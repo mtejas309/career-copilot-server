@@ -1,14 +1,13 @@
 // Optional sibling frontend integration. Use only the rollback transaction and a temporary test session.
 const { chromium, expect } = require('../../career_copilot_frontend/node_modules/@playwright/test');
-const jwt = require('jsonwebtoken');
 
 module.exports = async function browserCheck(base, owner) {
   const browser = await chromium.launch({ channel: 'chrome' });
   try {
     const page = await browser.newPage({ reducedMotion: 'reduce', timezoneId: 'UTC' });
     page.setDefaultTimeout(6000);
-    const token = jwt.sign({ userId: owner.id }, process.env.JWT_SECRET, { expiresIn: '1m' });
-    await page.addInitScript(value => localStorage.setItem('token', value), token);
+    await page.context().addCookies([{ name: 'cc_refresh', value: owner.refresh, domain: 'localhost', path: '/api/auth', httpOnly: true, sameSite: 'Lax' }]);
+    await page.addInitScript(() => localStorage.setItem('cc-session', 'fixture'));
     const site = 'http://localhost:5173';
     await page.route('**/*', async route => {
       const url = new URL(route.request().url());

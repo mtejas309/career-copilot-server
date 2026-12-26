@@ -1,11 +1,10 @@
 const assert = require('node:assert/strict');
-const jwt = require('jsonwebtoken');
 const JSZip = require('jszip');
 
 module.exports = async function exercise(base, owner, other, tx, doc) {
   const root = base.replace('/documents', '');
   async function request(user, method, path, status, body) {
-    const headers = { Authorization: 'Bearer ' + jwt.sign({ userId: user.id }, process.env.JWT_SECRET) };
+    const headers = { Authorization: 'Bearer ' + user.token };
     const res = await fetch(root + path, { method, headers, body });
     assert.equal(res.status, status, path);
     if (res.headers.get('content-type').startsWith('application/octet-stream')) {

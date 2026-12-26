@@ -72,6 +72,13 @@ function openapi(mode) {
       (signup ? 'Register' : 'Sign in') + ' (encryption ' + mode + ')', ref('Session'),
       { publicRoute: true, body, status: signup ? 201 : 200, errors: [400, signup ? 409 : 401, 413, 503] });
   }
+  for (const name of ['refresh', 'logout']) {
+    const path = '/api/auth/' + name;
+    add('post', path, name === 'refresh' ? 'Rotate HttpOnly refresh cookie and issue a 15-minute access token' : 'Revoke session and clear cookie',
+      object(name === 'refresh' ? { token: string } : { message: string }), { publicRoute: true, errors: [401, 403] });
+    paths[path].post.parameters = [{ in: 'header', name: 'X-Session', required: true, schema: { type: 'string', enum: ['1'] } },
+      { in: 'cookie', name: 'cc_refresh', required: name === 'refresh', schema: string }];
+  }
   add('get', '/api/auth/me', 'Current account', object({ ...user, createdAt: date }));
   add('get', '/api/profile', 'Current profile or null before first save', { ...schemas.Profile, nullable: true });
   add('put', '/api/profile', 'Create or update profile', ref('Profile'), { body: object(profile, []), errors: [400] });

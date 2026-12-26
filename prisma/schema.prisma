@@ -22,6 +22,7 @@ model User {
   role         String   @default("user")
   createdAt    DateTime @default(now()) @map("created_at")
 
+  sessions     AuthSession[]
   profile      Profile?
   resumes      Resume[]
   roadmaps     Roadmap[]
@@ -232,4 +233,16 @@ model FileRemoval {
 
   @@index([retryAt])
   @@map("file_removals")
+}
+
+model AuthSession {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     Int      @map("user_id")
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  generation Int      @default(0)
+  expiresAt  DateTime @db.Timestamptz(3) @map("expires_at")
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("auth_sessions")
 }

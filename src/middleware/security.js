@@ -45,9 +45,10 @@ function corsOptions(raw = '', production = process.env.NODE_ENV === 'production
       error.status = 403;
       return callback(error);
     },
+    credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     exposedHeaders: ['X-Request-Id', 'Retry-After'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Session'],
   };
 }
 function errorHandler(err, _req, res, next) {

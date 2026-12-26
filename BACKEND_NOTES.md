@@ -50,7 +50,7 @@ At signup, bcrypt generates a random salt and hashes the password at cost 12. Pr
 
 **How I explain the difference** — "The server has to recover the submitted password from the encrypted request to check it. It never needs to recover a password from the database. After login, it issues a signed token so the user can make further requests without resending the password."
 
-React saves the seven-day JWT in local storage and holds the user in memory. Axios attaches the token to subsequent API requests. On refresh, React loads the current user through `GET /api/auth/me`. Logout clears the browser's copy. A copied token can still work until expiry because server-side revocation is pending.
+React holds the access token in memory for up to 15 minutes. A rotating HttpOnly cookie restores the session after reload. Logout removes the server session, invalidating further requests even with a copied bearer.
 
 ### 2. The user sets a full-stack career goal
 
@@ -101,7 +101,7 @@ This is the best feature to explain how the application connects AI to real user
 | Why a database table for replay IDs? | Two API processes can receive the same request simultaneously. A shared unique key allows only one insert to succeed. |
 | How do you limit model costs? | Chat bounds initial history and routes apply rate limits. Tool loops still need explicit limits and the system has no measured cost savings yet. |
 | What would you improve first? | Check actual hosted query plans before assuming a synthetic benchmark generalizes. |
-| What security risks remain? | JavaScript can read local storage. Logout cannot revoke a copied token. The credential envelope only covers signup and login. HTTPS is still needed for tokens, responses and other requests. |
+| What security risks remain? | Injected scripts could still send authenticated requests. The credential envelope only covers signup and login. HTTPS is still needed for tokens, responses and other requests. |
 
 ## How I would explain the Phase 2 architecture
 
@@ -245,8 +245,8 @@ Use `npm run start:local` only for the separate local PostgreSQL database and it
 2. Express checks the rollout mode, decrypts and reserves a request ID for encrypted submissions, then validates the fields. Prisma looks up the user by trimmed email in PostgreSQL.
 3. The server calls `bcrypt.compare` to check the password against the stored salted hash.
 4. On success, the server returns a signed JWT and a limited user object.
-5. React saves the token under `token` in browser local storage. Axios sends it with later API requests.
-6. Express verifies the token and sets `req.userId`. Each protected route uses that identity to decide what the caller can access.
+5. React keeps the bearer in memory. Axios uses it on protected requests and renews it through the HttpOnly refresh cookie.
+6. Express verifies the token and active database session and sets `req.userId`. Each protected route uses that identity to decide what the caller can access.
 
 **How the layers fit together.** HTTPS protects data in transit.
 bcrypt protects stored passwords. A JWT signature lets the server verify who
@@ -389,17 +389,15 @@ insecure requests. Configure `CORS_ORIGINS` for the deployed frontend.
 
 | Event | What the application does |
 | --- | --- |
-| Issue | `jwt.sign({ userId }, process.env.JWT_SECRET, { expiresIn: '7d' })` creates an HS256 token with user ID, issued-at and expiration claims. Its payload is readable. The signing secret stays on the server. |
-| Save | Frontend `src/context/AuthContext.jsx` calls `localStorage.setItem('token', token)` and keeps the user object in React state. No token row or session cookie is created. |
-| Send | Frontend `src/api/axios.js` attaches `Authorization: Bearer <token>` when a token exists, except on the public-key request. |
-| Verify | [requireAuth](src/middleware/auth.js) verifies the HS256 signature and expiration, checks the user ID is a positive 32-bit signed integer and assigns `req.userId`. Missing, invalid or expired tokens return 401. |
-| Refresh the page | Local storage survives reloads. React calls `GET /api/auth/me` to reload the user from PostgreSQL. A missing account returns 401. |
-| Expire | A 401 for the current bearer token outside login and signup clears the stored token and redirects to login. There is no automatic token refresh. |
-| Log out | React removes `token` and clears the user state. A previously copied token may remain valid until expiry. There is no server-side revocation. |
+| Issue | The [session service](src/services/sessions.js) creates an auth_sessions row and signs separate HS256 credentials. The access token lasts at most 15 minutes and the session ends seven days after login. |
+| Save | React keeps the bearer in memory. A random cc-session marker in localStorage coordinates tabs. The browser holds cc_refresh in a host-only HttpOnly cookie scoped to /api/auth. HTTPS uses Secure and SameSite=None. Local development HTTP uses SameSite=Lax. |
+| Send | Axios validates the API destination, omits the bearer on login, signup, public key and refresh, and enables credentials for auth requests. |
+| Verify | Express checks the access purpose, signature, expiry and matching live session row for this account. Revocation takes effect on the next protected request. |
+| Reload | The marker prompts a refresh, followed by GET /api/auth/me. Legacy local tokens are removed. |
+| Renew | A bearer 401 triggers one shared refresh and one retry. The server increments the cookie generation only when it matches. Replaying a spent refresh revokes its session. The absolute expiry never extends. |
+| Log out | POST /api/auth/logout deletes the current session and clears the cookie. The UI clears memory and cached data after success. Other devices keep independent sessions. |
 
-**Security trade-off** — JavaScript running on the frontend origin can read
-local storage. An XSS flaw could expose a bearer token. Treat the token like
-a credential. Never paste it into tickets, screenshots or online decoders.
+**Trade-offs.** The session check costs a database lookup per protected request. HttpOnly prevents reading the refresh value through JavaScript. An XSS flaw could still issue requests. The cookie endpoints require a custom X-Session header and CORS allows exact configured origins. Browser restrictions on third-party cookies may require a same-site API deployment. Web Locks serialize supported tabs. Concurrent reuse without coordination or a lost rotation response can require signing in again.
 
 ## 5. Authentication versus authorization
 
@@ -601,6 +599,15 @@ A short question previously carried up to 19 past messages and encouraged a tool
 The prompt templates serialize compact JSON. Agent workflows omit profile or memory already present in the same prompt. Document answers skip identical passages from the same document and map citations back to the selected rows. No schema or endpoint changes. Reviewed frontend useChat.js and retrieval.js. The existing message and source handling remain compatible.
 
 All 52 backend tests passed, including mocked transport checks for greetings, tool selection, recall and citation mapping. Real local PostgreSQL tests on a temporary migrated database passed for agent workflows, RAG and private files using simulated AI. The configured local database port was unavailable. Existing databases and environment files were left unchanged. No live provider measurements. Token counts depend on model and input. For manual verification compare an opening greeting, a definition and a personal roadmap question using aggregate provider usage logs without logging content.
+
+### Phase 9.1 - Session rotation and revocation (2026-12-26)
+
+A copied bearer used to survive logout. The API now issues a short-lived access credential and ties it to a server session. PostgreSQL stores identity, generation and expiry without storing either raw credential. Login removes expired rows for that account. Existing accounts and passwords are unchanged. Sign in again after upgrading.
+
+- Updated Prisma schema, services/sessions.js, auth controller, routes, middleware, OpenAPI and the frontend Axios client, session module and AuthContext. POST /api/auth/refresh and POST /api/auth/logout require X-Session set to 1. Login and signup keep their JSON shape and set the cookie.
+- Migration 20261226001000_auth_sessions passed on an isolated database and was applied to Neon after checking nine earlier migration checksums. Local HTTP, synthetic Chrome signup, reload, login, logout, rotation, reuse, ownership and CSRF checks passed with local PostgreSQL. No live account login or public deployment was attempted.
+- Automated results included 54 backend tests, 22 frontend logic tests, 10 UI tests, 10 mocked browser tests and the frontend production build. AI responses in local journeys use fixtures. Production browser cookie acceptance remains to be checked after deployment.
+- Manual verification. Sign in, reload a dashboard, confirm the refresh request succeeds and inspect the cookie flags without copying the values. Log out and reload a protected URL. Expect the login screen.
 
 ### Template for each future phase
 

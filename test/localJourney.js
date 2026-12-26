@@ -17,7 +17,7 @@ module.exports = async function journey(base) {
       const url = new URL(request.url());
       if (url.pathname.startsWith('/api/')) {
         const response = await route.fetch({ url: new URL(base).origin + url.pathname + url.search });
-        if (request.method() === 'POST' && url.pathname.startsWith('/api/auth/')) {
+        if (request.method() === 'POST' && ['/api/auth/signup', '/api/auth/login'].includes(url.pathname)) {
           const body = request.postDataJSON();
           if (body.encryptedData && !body.password && !body.email) verified.push(response.status());
         }

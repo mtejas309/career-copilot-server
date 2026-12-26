@@ -44,7 +44,7 @@ function substitute(file, exports) {
 const goal = { id:42, completed:false, completedAt:null };
 let mutations = 0;
 function authorized(where) { return where.id === 42 && where.week?.roadmap?.userId === 1; }
-const prisma = {
+const prisma = { authSession: { findFirst: async () => ({ id: 1 }) },
   roadmapGoal: {
     async updateMany({ where, data }) {
       if (!authorized(where) || where.completed !== goal.completed) return { count:0 };
@@ -67,7 +67,7 @@ substitute('../src/lib/ai', {
     return {reply:'Example answer',provider:'mock'};
   }
 });
-function token(userId) { return jwt.sign({userId}, process.env.JWT_SECRET, { algorithm:'HS256' }); }
+function token(userId) { return jwt.sign({ userId, sid: require('node:crypto').randomUUID(), kind: 'access' }, process.env.JWT_SECRET, { expiresIn: 900 }); }
 async function withServer(app, fn) {
   const server = app.listen(0,'127.0.0.1');
   await new Promise((resolve,reject) => { if(server.listening) resolve(); else {server.once('listening',resolve);server.once('error',reject);} });

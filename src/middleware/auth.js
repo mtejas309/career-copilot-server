@@ -1,18 +1,18 @@
 const { failure } = require('../lib/http');
-const jwt = require('jsonwebtoken');
+const db = require('../lib/prisma');
+const { verify } = require('../services/sessions');
 
-function requireAuth(req, res, next) {
+async function requireAuth(req, res, next) {
   const header = req.headers.authorization;
-  if (!header || !header.startsWith('Bearer ')) {
-    return failure(res, 401, 'Missing token');
-  }
-  try {
-    const payload = jwt.verify(header.slice(7), process.env.JWT_SECRET, { algorithms: ['HS256'] });
-    if (!Number.isInteger(payload?.userId) || payload.userId <= 0 || payload.userId > 2147483647) throw new Error('Invalid user');
-    req.userId = payload.userId;
-  } catch {
-    return failure(res, 401, 'Invalid token');
-  }
+  if (!header?.startsWith('Bearer ')) return failure(res, 401, 'Missing token');
+  const payload = verify(header.slice(7), 'access');
+  if (!payload) return failure(res, 401, 'Invalid token');
+  const row = await db.authSession.findFirst({
+    where: { id: payload.sid, userId: payload.userId, expiresAt: { gt: new Date() } },
+    select: { id: true },
+  });
+  if (!row) return failure(res, 401, 'Session expired');
+  req.userId = payload.userId;
   next();
 }
 

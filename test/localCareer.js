@@ -1,10 +1,9 @@
 const assert = require('node:assert/strict');
-const jwt = require('jsonwebtoken');
 
 module.exports = async function exercise({ ai, owner, other, base }) {
   async function request(method, path, status, body, user = owner) {
     const res = await fetch(base.replace('/documents', '') + path, { method, headers: {
-      Authorization: 'Bearer ' + jwt.sign({ userId: user.id }, process.env.JWT_SECRET),
+      Authorization: 'Bearer ' + user.token,
       'Content-Type': 'application/json',
     }, body: JSON.stringify(body) });
     assert.equal(res.status, status, method + ' ' + path + ' got ' + res.status);

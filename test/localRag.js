@@ -2,7 +2,6 @@
 const assert = require('node:assert/strict');
 const { once } = require('node:events');
 const { randomUUID } = require('node:crypto');
-const jwt = require('jsonwebtoken');
 assert.equal(new URL(process.env.DATABASE_URL).hostname, '127.0.0.1');
 assert.equal(new URL(process.env.DATABASE_URL).search, '');
 process.env.JWT_SECRET = randomUUID();
@@ -26,6 +25,12 @@ async function run(tx) {
     return target[key];
   } });
   require.cache[require.resolve('../src/lib/prisma')].exports = client;
+  for (const user of [owner, other]) {
+    const row = await tx.authSession.create({ data: { userId: user.id, expiresAt: new Date(Date.now()+600000) } });
+    const { sign } = require('../src/services/sessions');
+    user.token = sign(row, 'access');
+    user.refresh = sign(row, 'refresh');
+  }
   const ai = require('../src/lib/modelRouter');
   const encode = async () => ({ provider: 'fixture', model: 'v1', vector: [1, 0] });
   ai.embed = encode;
@@ -60,7 +65,7 @@ async function run(tx) {
   await once(server, 'listening');
   const base = 'http://127.0.0.1:' + server.address().port + '/api/documents';
   async function request(method, path, status, data, user = owner) {
-    const headers = user ? { Authorization: 'Bearer ' + jwt.sign({ userId: user.id }, process.env.JWT_SECRET) } : {};
+    const headers = user ? { Authorization: 'Bearer ' + user.token } : {};
     let body;
     if (typeof data === 'string') {
       body = new FormData();
@@ -74,6 +79,7 @@ async function run(tx) {
     return res.json();
   }
   try {
+    await require('./localSessions')(base, tx, owner);
     if (process.argv.includes('--journey')) await require('./localJourney')(base);
     await request('GET', '', 401, null, null);
     const doc = await request('POST', '', 202, 'Practice SQL');
