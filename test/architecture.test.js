@@ -173,7 +173,8 @@ test('optional pagination keeps ownership, caps work and orders tied timestamps 
   assert.equal(query.take, undefined);
   assert.equal((await get(path + '?page=2&limit=3&userId=9', { headers })).status, 200);
   assert.deepEqual(query, { skip: 3, take: 3, where: { userId: 7 }, orderBy: [{createdAt:'asc'}, {id:'asc'}] });
-  for (const bad of ['limit=101','page=0','page=1&page=2','limit=-1','page=1000000']) {
+  for (const bad of ['limit=101','page=0','page=1&page=2','limit=-1','page=1000000','recent=0','recent=101','before=1','recent=5&before=x',
+    'recent=3&page=1','recent=5&limit=2','recent=1&recent=2']) {
     assert.equal((await get(path + '?' + bad, { headers })).status, 400);
   }
   prisma.user.findUnique = async () => ({ role: 'admin' });
@@ -231,4 +232,16 @@ test('credentialed CORS accepts only an allowed browser origin for session reque
   const blocked = await preflight('https://other.invalid');
   assert.equal(blocked.status, 403);
   assert.equal(blocked.headers.get('access-control-allow-origin'), null);
+});
+
+test('resume analysis skips private text while retry reads can request it', async t => {
+  const saved = prisma.resume;
+  t.after(() => { prisma.resume = saved; });
+  const reads = [];
+  prisma.resume = { findFirst: async args => { reads.push(args); return null; } };
+  const repo = require('../src/repositories/resumes');
+  await repo.latest(3);
+  await repo.latest(3, true);
+  assert.deepEqual(reads.map(x => x.select.rawText), [false, true]);
+  assert.ok(reads.every(x => x.where.userId === 3 && x.select.analysisJson && !x.select.fileMeta));
 });

@@ -1,6 +1,8 @@
 {
   "main": "src/index.js",
   "scripts": {
+    "test:isolated": "node scripts/phase10-local.js --journey",
+    "test:performance": "node scripts/phase10-local.js",
     "files:check": "node scripts/check-r2.js",
     "files:migrate": "node scripts/migrate-files.js",
     "test:ai:live": "node --env-file=.env.local test/liveAI.js",
@@ -41,6 +43,7 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.4.1",
+    "@prisma/dev": "0.24.17",
     "@types/node": "^25.9.1"
   },
   "overrides": {

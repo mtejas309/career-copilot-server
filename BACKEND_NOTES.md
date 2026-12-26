@@ -500,7 +500,7 @@ The local-only database did not contain the original account. Applied only the r
 
 ### Phase 3 - Database access | 2026-12-24
 
-**How would you load a long conversation?** GET /api/chat/history?page=2&limit=25 uses the authenticated owner and returns rows 26 through 50. Both chat and admin user lists retain full arrays when no pagination is requested. Limits are 1 to 100 with an offset cap of 100000. Ordering by time then ID prevents tied timestamps from changing the order. Offset pages can still shift under concurrent writes.
+**How would you load a long conversation?** React requests GET /api/chat/history?recent=41. It displays the newest 40 and asks for messages before the oldest visible ID when the reader requests more. A cursor is checked against the authenticated owner. The older offset contract is still available. GET /api/chat/history?page=2&limit=25 uses the authenticated owner and returns rows 26 through 50. Both chat and admin user lists retain full arrays when no pagination is requested. Limits are 1 to 100 with an offset cap of 100000. Ordering by time then ID prevents tied timestamps from changing the order. Offset pages can still shift under concurrent writes.
 
 **Why this index?** The coach needs up to the newest 19 messages for one user. A B-tree on user ID, time and ID lets PostgreSQL scan that user's range backward and stop early. In one local EXPLAIN ANALYZE exercise on 100000 temporary synthetic rows with 100 users, execution went from 5.218 ms (scan and sort) to 0.055 ms (backward index-only scan). The exercise selected three indexed columns. Full message reads and hosted latency will differ.
 
@@ -629,6 +629,15 @@ A signed token can establish identity while the database role still denies an op
 - Both .github/workflows/ci.yml files now run npm audit --audit-level=high. Frontend CI also runs logic and component tests. The local commands passed. Hosted CI was not triggered. No new database schema or API contract in this subphase.
 - Final local checks passed with 58 backend tests, Prisma validation, 22 frontend logic tests, 10 UI tests, 10 browser tests and a production build. The temporary database journey exercised real local Chrome, Express and PostgreSQL with synthetic records and simulated AI. The existing login page rendered and the running server returned 401 for missing access and refresh credentials, 403 for logout without the session header.
 - Manual release check. Repeat npm audit in both repositories and verify sign-in and cookie renewal in the intended hosted browser environment. Live provider behavior, a deployed cross-site cookie check, credential rotation and production monitoring remain outside these test results.
+
+### Phase 10 - Performance and regression testing (2026-12-26)
+
+A long conversation delayed the first screen. I measured the request, used the existing index to fetch a small chronological window and tested the UI while inserting new messages. Both React chat views request 41 rows, display 40 and preserve scroll position when earlier messages are prepended. The last displayed page can be shorter. The response stays an array.
+
+- GET /api/chat/history supports recent and before. The route validates input, the repository restricts both queries to the current account and OpenAPI describes the contract. The resume repository now selects raw text only when a retry or agent needs it. No hosted migration. Added @prisma/dev as an explicit development dependency.
+- Testing passed with 59 backend tests, 22 frontend logic tests, 10 UI tests, 12 browser tests and a production build. The isolated local journey covered real HTTP, Chrome, database reads, cursor isolation, equal timestamps, deleted anchors, auth, files, agent retries and RAG. AI was simulated. Unit tests include MCP, provider fallback and timeout paths.
+- With 2,000 synthetic messages, the initial body fell from 668,787 to 13,759 bytes. At 16 concurrent requests, chat p95 changed from 379 ms to 67 and 102 ms in two optimized runs. The controlled rate-limit burst produced 14 expected 429 responses. See [the performance report](PERFORMANCE.md) for setup, limitations and the local fixture cleanup.
+- Manual check. Load an older page in the dashboard and AI Mentor. The previous first visible message should stay in view. Send a new message and verify the latest turn appears. Hosted performance and live provider latency remain unmeasured.
 
 ### Template for each future phase
 

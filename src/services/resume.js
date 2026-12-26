@@ -54,7 +54,7 @@ exports.analysis = async userId => {
 };
 
 exports.retry = async userId => {
-  const resume = await resumes.latest(userId);
+  const resume = await resumes.latest(userId, true);
   check(resume?.rawText, 404, 'No resume text found');
   if (resume.analysisJson) return publicResume(resume);
   let analysisJson;

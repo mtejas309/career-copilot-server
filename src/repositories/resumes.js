@@ -1,6 +1,7 @@
 const prisma = require('../lib/prisma');
 
-exports.latest = userId => prisma.resume.findFirst({
+exports.latest = (userId, includeText = false) => prisma.resume.findFirst({
+  select: { id: true, createdAt: true, analysisJson: true, rawText: includeText },
   where: { userId }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
 });
 exports.create = data => prisma.resume.create({ data });

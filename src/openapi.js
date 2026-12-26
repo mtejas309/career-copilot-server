@@ -54,6 +54,11 @@ function openapi(mode) {
         name, in: 'query', description: 'Opt in to pagination. Defaults to page 1, limit 25. Maximum offset 100000.',
         schema: { type: 'integer', minimum: 1, maximum: name === 'page' ? 100001 : 100 },
       }));
+      if (path === '/api/chat/history') op.parameters.push(
+        { name: 'recent', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 100 },
+          description: 'Newest messages returned chronologically. Cannot combine with page or limit.' },
+        { name: 'before', in: 'query', schema: { type: 'integer', minimum: 1 },
+          description: 'With recent, seek before this owned message. Missing or inaccessible cursor returns [].' });
       responses[400] = { description: 'Invalid pagination', content: json(ref('Error')) };
     }
     if (body) op.requestBody = { required: true, content: upload ? { 'multipart/form-data': { schema: body } } : json(body) };

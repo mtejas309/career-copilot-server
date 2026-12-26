@@ -48,7 +48,7 @@ async function work(row, turns) {
     const data = await workflow.context(userId, request, plan);
     const state = { memory: turns, message: request.message, previous };
     if (request.resumeId) {
-      const resume = await resumes.latest(userId);
+      const resume = await resumes.latest(userId, true);
       if (resume?.id !== request.resumeId || !resume.rawText) throw new Error('resume unavailable');
       state.rawText = resume.rawText.slice(0, 16000);
     }
@@ -75,7 +75,7 @@ async function start(userId, body) {
   const plan = workflow.select(request);
   const turns = await memory(userId, request.parentId);
   if (plan.includes('resume')) {
-    const resume = await resumes.latest(userId);
+    const resume = await resumes.latest(userId, true);
     check(resume?.rawText, 409, 'Upload a resume first');
     request.resumeId = resume.id;
   }
