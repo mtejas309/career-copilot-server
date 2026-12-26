@@ -3,11 +3,10 @@
 const prisma = require('../../src/lib/prisma');
 
 async function getResumeAnalysis({ userId }) {
-  console.log(`[MCP] getResumeAnalysis called for userId=${userId}`);
   try {
     const resume = await prisma.resume.findFirst({
       where: { userId },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
     if (!resume) return { error: 'No resume found for this user' };
     if (!resume.analysisJson) return { error: 'Resume uploaded but not yet analyzed' };
@@ -21,9 +20,8 @@ async function getResumeAnalysis({ userId }) {
       skills: a.skills ?? [],
       experience: a.experience ?? '',
     };
-  } catch (err) {
-    console.error('[MCP] getResumeAnalysis error:', err.message);
-    return { error: err.message };
+  } catch {
+    return { error: 'Tool unavailable' };
   }
 }
 

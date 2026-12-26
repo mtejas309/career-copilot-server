@@ -1,59 +1,33 @@
-const { generateText, generateWithTools } = require('./modelRouter');
-const { toolDeclarations, executeTool } = require('../../mcp/executor');
-
-function stripJsonFences(text) {
-  return text.replace(/^```(?:json)?\n?/, '').replace(/\n?```$/, '').trim();
-}
+const { generate } = require('../ai/structured');
+const { coach } = require('../ai/prompts');
+const { generateWithTools } = require('./modelRouter');
+const { withTools } = require('../../mcp/executor');
+const { chatTools } = require('../../mcp/registry');
 
 async function analyzeResume(rawText) {
-  const prompt = `Analyze the following resume and return a JSON object with these fields:
-- skills: string[] (skills the candidate has)
-- missingSkills: string[] (common skills for their target role that are absent)
-- experience: string (brief summary of experience level and background)
-- strengths: string[]
-- weaknesses: string[]
-- recommendations: string[]
-
-Return only valid JSON, no markdown fences or explanation.
-
-Resume:
-${rawText}`;
-
-  const { text } = await generateText(prompt);
-  return JSON.parse(stripJsonFences(text));
+  return generate('resume', rawText);
 }
 
 async function generateRoadmap(profile, analysisJson) {
-  const prompt = `Create a structured learning roadmap for a job seeker. Return a JSON object with:
-- title: string
-- goal: string
-- duration: number (weeks)
-- weeks: array of { weekNumber, theme, resources: string[], goals: string[] }
-
-User profile:
-${JSON.stringify(profile, null, 2)}
-
-Resume analysis:
-${JSON.stringify(analysisJson, null, 2)}
-
-Return only valid JSON, no markdown fences or explanation.`;
-
-  const { text } = await generateText(prompt);
-  return JSON.parse(stripJsonFences(text));
+  return generate('roadmap', profile, analysisJson);
 }
 
 async function chatReply(userId, history) {
-  const systemInstruction = {
-    role: 'system',
-    parts: [{
-      text: `You are an expert AI career coach. You have access to tools to fetch the user's profile, resume analysis, roadmap progress, and chat history summary.
-Always call the relevant tools before answering to give personalized, data-driven advice.
-Be concise, encouraging, and actionable.`,
-    }],
-  };
-
-  const { text, provider } = await generateWithTools(history, systemInstruction, toolDeclarations, executeTool, userId);
-  return { reply: text, provider };
+  const question = history.at(-1).content.trim();
+  if (history.length === 1 && /^(?:hi|hello|hey)[!. ]*$/i.test(question)) {
+    return { reply: 'Hi! What career or study goal can I help with?', provider: 'local' };
+  }
+  // Skip tool schemas for short definitions. Keep recent turns for language and style.
+  if (/^(?:what (?:is|are)|define|explain) [\p{L}\d .+#/-]{1,80}\??$/iu.test(question) &&
+      !/\b(i|me|my|mine|our|we|you|this|that|it|these|those|above|previous|last|next|progress|goals?|resume|profile|roadmap|history|skills?|plan|again|earlier)\b/i.test(question)) {
+    const { text, provider } = await generateWithTools(history,
+      'Answer directly and briefly unless more detail is requested.', [], undefined, userId);
+    return { reply: text, provider };
+  }
+  return withTools(userId, chatTools, async ({ declarations, call }) => {
+    const { text, provider } = await generateWithTools(history, coach, declarations, call, userId);
+    return { reply: text, provider };
+  });
 }
 
 module.exports = { analyzeResume, generateRoadmap, chatReply };

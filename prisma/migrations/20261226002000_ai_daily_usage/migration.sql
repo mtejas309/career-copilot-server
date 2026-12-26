@@ -1,0 +1,5 @@
+CREATE TABLE ai_daily_usage (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  day DATE NOT NULL,
+  calls INTEGER NOT NULL CHECK (calls > 0)
+);

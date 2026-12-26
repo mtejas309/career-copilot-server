@@ -1,29 +1,58 @@
 {
+  "name": "roleward-backend",
   "main": "src/index.js",
   "scripts": {
+    "test:isolated": "node scripts/phase10-local.js --journey",
+    "test:performance": "node scripts/phase10-local.js",
+    "files:check": "node scripts/check-r2.js",
+    "files:migrate": "node scripts/migrate-files.js",
+    "test:ai:live": "node --env-file=.env.local test/liveAI.js",
+    "test:journey": "node --env-file=.env.local test/localRag.js --browser --career --journey",
+    "test:career:browser": "node --env-file=.env.local test/localRag.js --career --browser",
+    "test:career:local": "node --env-file=.env.local test/localRag.js --career",
+    "test:agents:local": "node --env-file=.env.local test/localRag.js --agents",
+    "test:rag:local": "node --env-file=.env.local test/localRag.js",
+    "ai:check": "node scripts/check-ai.js",
     "start": "node src/index.js",
+    "start:local": "node src/index.js --local",
     "dev": "node --watch src/index.js",
     "db:migrate": "prisma migrate dev",
     "db:generate": "prisma generate",
-    "postinstall": "prisma generate"
+    "postinstall": "prisma generate",
+    "test": "node --test test/*.test.js"
   },
   "dependencies": {
-    "@google/generative-ai": "^0.24.1",
-    "@prisma/adapter-pg": "^7.8.0",
-    "@prisma/client": "^7.8.0",
+    "@aws-sdk/client-s3": "^3.1197.0",
+    "@aws-sdk/s3-request-presigner": "^3.1197.0",
+    "@modelcontextprotocol/client": "2.6.0",
+    "@modelcontextprotocol/server": "2.6.0",
+    "@prisma/adapter-pg": "^7.10.1",
+    "@prisma/client": "^7.10.1",
     "bcrypt": "^6.0.0",
     "bcryptjs": "^3.0.3",
     "cors": "^2.8.6",
     "dotenv": "^17.4.2",
     "express": "^5.2.1",
     "jsonwebtoken": "^9.0.3",
+    "jszip": "3.10.1",
     "mammoth": "^1.12.0",
     "multer": "^2.1.1",
     "pdf-parse": "^1.1.1",
     "pg": "^8.21.0",
-    "prisma": "^7.8.0"
+    "prisma": "^7.10.1",
+    "zod": "4.6.7"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.4.1",
+    "@prisma/dev": "0.24.17",
     "@types/node": "^25.9.1"
+  },
+  "overrides": {
+    "@prisma/config": {
+      "effect": "3.22.6"
+    },
+    "prisma": {
+      "mysql2": "3.27.0"
+    }
   }
 }

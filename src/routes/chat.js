@@ -1,49 +1,31 @@
+const { pagination } = require('../lib/pagination');
 const router = require('express').Router();
-const prisma = require('../lib/prisma');
 const { requireAuth } = require('../middleware/auth');
-const { chatReply } = require('../lib/ai');
+const { action, check } = require('../lib/http');
+const { nonEmptyString, positiveId } = require('../lib/validation');
+const { userLimit } = require('../middleware/security');
+const chat = require('../repositories/chat');
+const { send } = require('../services/chat');
 
-const HISTORY_WINDOW = 20;
+router.get('/chat/history', requireAuth, action(req => {
+  const { recent, before, page, limit } = req.query;
+  if (recent === undefined && before === undefined) return chat.history(req.userId, pagination(req.query));
+  const take = positiveId(recent);
+  const cursor = before === undefined ? null : positiveId(before);
+  check(page === undefined && limit === undefined && take && take <= 100 &&
+    (before === undefined || cursor), 400, 'Use recent 1-100 with an optional positive before ID');
+  return chat.windowBefore(req.userId, take, cursor);
+}));
 
-router.get('/chat/history', requireAuth, async (req, res) => {
-  const messages = await prisma.chatMessage.findMany({
-    where: { userId: req.userId },
-    orderBy: { createdAt: 'asc' },
-  });
-  res.json(messages);
-});
+router.post('/chat/message', requireAuth, userLimit(15), action(req => {
+  const content = req.body?.content;
+  check(nonEmptyString(content, 10000), 400, 'content is required');
+  return send(req.userId, content);
+}));
 
-router.post('/chat/message', requireAuth, async (req, res) => {
-  const { content } = req.body;
-  if (!content) return res.status(400).json({ error: 'content is required' });
-
-  await prisma.chatMessage.create({ data: { userId: req.userId, role: 'user', content } });
-
-  // MCP flow: only fetch history — AI will call MCP tools itself for profile/roadmap
-  const history = await prisma.chatMessage.findMany({
-    where: { userId: req.userId },
-    orderBy: { createdAt: 'desc' },
-    take: HISTORY_WINDOW,
-  });
-
-  let reply, provider;
-  try {
-    ({ reply, provider } = await chatReply(req.userId, history.reverse()));
-  } catch (err) {
-    console.error('AI chat failed:', err.message);
-    return res.status(503).json({ error: 'AI is currently unavailable. Please try again later.' });
-  }
-
-  const assistantMessage = await prisma.chatMessage.create({
-    data: { userId: req.userId, role: 'assistant', content: reply },
-  });
-
-  res.json({ ...assistantMessage, provider });
-});
-
-router.delete('/chat/history', requireAuth, async (req, res) => {
-  await prisma.chatMessage.deleteMany({ where: { userId: req.userId } });
-  res.json({ message: 'Chat history cleared' });
-});
+router.delete('/chat/history', requireAuth, action(async req => {
+  await chat.clear(req.userId);
+  return { message: 'Chat history cleared' };
+}));
 
 module.exports = router;

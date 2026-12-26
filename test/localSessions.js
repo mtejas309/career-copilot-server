@@ -1,0 +1,42 @@
+const assert = require('node:assert/strict');
+const { sign } = require('../src/services/sessions');
+const jwt = require('jsonwebtoken');
+
+module.exports = async function exercise(base, tx, owner) {
+  const url = new URL('/api/auth/', base).href;
+  const make = () => tx.authSession.create({ data: { userId: owner.id, expiresAt: new Date(Date.now() + 86400000) } });
+  const exchange = (cookie, path = 'refresh', headers = { 'X-Session': '1' }) =>
+    fetch(url + path, { method: 'POST', headers: { cookie, ...headers } });
+  const me = async token => (await fetch(url + 'me', { headers: { authorization: 'Bearer ' + token } })).status;
+  const row = await make();
+  const access = sign(row, 'access');
+  const original = 'cc_refresh=' + sign(row, 'refresh');
+  const claims = jwt.decode(access);
+  assert.equal(claims.exp - claims.iat, 900);
+  assert.equal(await me(access), 200);
+  assert.equal(await me(sign(row, 'refresh')), 401);
+  assert.equal(await me(jwt.sign({ userId: owner.id }, process.env.JWT_SECRET)), 401);
+  assert.equal((await exchange(original, 'refresh', {})).status, 403);
+  assert.equal((await exchange(original, 'refresh', { 'X-Session': '1', Origin: 'https://other.invalid' })).status, 403);
+  const response = await exchange(original);
+  assert.equal(response.status, 200);
+  const set = response.headers.get('set-cookie');
+  assert.match(set, /HttpOnly/);
+  assert.match(set, /Path=\/api\/auth/);
+  const rotated = set.split(';')[0];
+  assert.notEqual(rotated, original);
+  const renewed = (await response.json()).token;
+  assert.equal(await me(renewed), 200);
+  assert.equal((await exchange(original)).status, 401);
+  assert.equal((await exchange(rotated)).status, 401);
+  assert.equal(await me(renewed), 401);
+  const second = await make();
+  const cookie = 'cc_refresh=' + sign(second, 'refresh');
+  const logout = await exchange(cookie, 'logout');
+  assert.equal(logout.status, 200);
+  assert.match(logout.headers.get('set-cookie'), /Expires=Thu, 01 Jan 1970/);
+  assert.equal(await me(sign(second, 'access')), 401);
+  assert.equal((await exchange(cookie)).status, 401);
+  assert.equal(await me(owner.token), 200);
+  console.log('Rotation, reuse, CSRF, logout and separate sessions passed');
+};

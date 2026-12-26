@@ -1,9 +1,10 @@
-const prisma = require('../lib/prisma');
+const { failure } = require('../lib/http');
+const users = require('../repositories/users');
 
 async function requireAdmin(req, res, next) {
-  const user = await prisma.user.findUnique({ where: { id: req.userId } });
+  const user = await users.byId(req.userId);
   if (!user || user.role !== 'admin') {
-    return res.status(403).json({ error: 'Admin access required' });
+    return failure(res, 403, 'Admin access required');
   }
   next();
 }

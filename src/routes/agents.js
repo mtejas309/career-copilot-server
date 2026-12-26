@@ -1,90 +1,58 @@
 const router = require('express').Router();
 const { requireAuth } = require('../middleware/auth');
+const { nonEmptyString, interviewPairs } = require('../lib/validation');
+const { userLimit } = require('../middleware/security');
+const { action, check, HttpError } = require('../lib/http');
 const { jobReadinessAgent } = require('../../mcp/agents/jobReadinessAgent');
 const { dailyStudyPlanAgent } = require('../../mcp/agents/dailyStudyPlanAgent');
 const { generateInterviewQuestions, evaluateAnswer, generateInterviewSummary } = require('../../mcp/agents/mockInterviewAgent');
 const { careerPathAgent } = require('../../mcp/agents/careerPathAgent');
 
-// GET /api/agents/job-readiness
-// Returns readiness score, verdict, missing skills, what to apply for now
-router.get('/job-readiness', requireAuth, async (req, res) => {
-  try {
-    const result = await jobReadinessAgent(req.userId);
-    res.json(result);
-  } catch (err) {
-    console.error('[Route] job-readiness error:', err.message);
-    res.status(503).json({ error: 'Agent unavailable. Please try again later.' });
-  }
-});
+const routerAI = require('../lib/modelRouter');
+const aiLimit = userLimit(20);
 
-// GET /api/agents/daily-plan
-// Returns today's personalized study schedule
-router.get('/daily-plan', requireAuth, async (req, res) => {
-  try {
-    const result = await dailyStudyPlanAgent(req.userId);
-    res.json(result);
-  } catch (err) {
-    console.error('[Route] daily-plan error:', err.message);
-    res.status(503).json({ error: 'Agent unavailable. Please try again later.' });
-  }
-});
+function agent(run, args = req => [req.userId]) {
+  return [requireAuth, aiLimit, action(async req => {
+    const values = args(req);
+    const unavailable = 'Agent unavailable. Please try again later.';
+    check(routerAI.status().chatEnabled, 503, unavailable);
+    try { return await run(...values); }
+    catch { throw new HttpError(503, unavailable); }
+  })];
+}
 
-// GET /api/agents/career-path
-// Returns job roles user can apply for now, in 4 weeks, in 3 months
-router.get('/career-path', requireAuth, async (req, res) => {
-  try {
-    const result = await careerPathAgent(req.userId);
-    res.json(result);
-  } catch (err) {
-    console.error('[Route] career-path error:', err.message);
-    res.status(503).json({ error: 'Agent unavailable. Please try again later.' });
-  }
-});
+router.get('/providers', requireAuth, action(() => routerAI.status()));
+router.get('/job-readiness', agent(jobReadinessAgent));
+router.get('/daily-plan', agent(dailyStudyPlanAgent));
+router.get('/career-path', agent(careerPathAgent));
+router.post('/interview/start', agent(generateInterviewQuestions));
 
-// POST /api/agents/interview/start
-// Generates 5 interview questions based on profile + resume
-router.post('/interview/start', requireAuth, async (req, res) => {
-  try {
-    const result = await generateInterviewQuestions(req.userId);
-    res.json(result);
-  } catch (err) {
-    console.error('[Route] interview/start error:', err.message);
-    res.status(503).json({ error: 'Agent unavailable. Please try again later.' });
-  }
-});
+router.post('/interview/evaluate', agent(evaluateAnswer, req => {
+  const { question, answer, role } = req.body || {};
+  check(nonEmptyString(question, 4000) && nonEmptyString(answer, 10000) &&
+    (role === undefined || nonEmptyString(role, 200)), 400, 'question and answer are required');
+  return [question, answer, role || 'Software Developer'];
+}));
 
-// POST /api/agents/interview/evaluate
-// Evaluates a single answer
-// Body: { question: string, answer: string, role: string }
-router.post('/interview/evaluate', requireAuth, async (req, res) => {
-  const { question, answer, role } = req.body;
-  if (!question || !answer) {
-    return res.status(400).json({ error: 'question and answer are required' });
-  }
-  try {
-    const result = await evaluateAnswer(question, answer, role || 'Software Developer');
-    res.json(result);
-  } catch (err) {
-    console.error('[Route] interview/evaluate error:', err.message);
-    res.status(503).json({ error: 'Agent unavailable. Please try again later.' });
-  }
-});
+router.post('/interview/summary', agent(async (questions, answers, userId, role, save) => {
+  const result = await generateInterviewSummary(questions, answers);
+  if (save) await require('../lib/prisma').interviewRecord.create({
+    data: { userId, role, score: Math.round(result.overallScore), result },
+  });
+  return result;
+}, req => {
+  const { questions, answers } = req.body || {};
+  check(interviewPairs(questions, answers), 400, 'questions and answers arrays required with equal length');
+  const { role = 'Mock interview', save = false } = req.body;
+  check(typeof save === 'boolean' && nonEmptyString(role, 200) && !role.includes('\0'), 400, 'Invalid history options');
+  return [questions, answers, req.userId, role, save];
+}));
 
-// POST /api/agents/interview/summary
-// Generates final interview summary
-// Body: { questions: string[], answers: string[] }
-router.post('/interview/summary', requireAuth, async (req, res) => {
-  const { questions, answers } = req.body;
-  if (!questions || !answers || questions.length !== answers.length) {
-    return res.status(400).json({ error: 'questions and answers arrays required with equal length' });
-  }
-  try {
-    const result = await generateInterviewSummary(questions, answers);
-    res.json(result);
-  } catch (err) {
-    console.error('[Route] interview/summary error:', err.message);
-    res.status(503).json({ error: 'Agent unavailable. Please try again later.' });
-  }
-});
+
+const runs = require('../agents/orchestrator');
+router.post('/runs', requireAuth, aiLimit, action(req => runs.start(req.userId, req.body), 202));
+router.get('/runs', requireAuth, action(req => runs.list(req.userId)));
+router.get('/runs/:id', requireAuth, action(req => runs.get(req.userId, req.params.id)));
+router.post('/runs/:id/retry', requireAuth, aiLimit, action(req => runs.retry(req.userId, req.params.id), 202));
 
 module.exports = router;

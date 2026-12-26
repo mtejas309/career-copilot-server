@@ -1,63 +1,59 @@
-// MCP Executor
-// Single entry point to call any MCP tool by name.
-// AI layer calls this after deciding which tools are needed.
-const { getUserProfile } = require('./tools/getUserProfile');
-const { getResumeAnalysis } = require('./tools/getResumeAnalysis');
-const { getRoadmapProgress } = require('./tools/getRoadmapProgress');
-const { getChatHistorySummary } = require('./tools/getChatHistorySummary');
+const { Client, InMemoryTransport } = require('@modelcontextprotocol/client');
+const { createServer } = require('./server');
+const { tools } = require('./registry');
 
-const tools = {
-  getUserProfile,
-  getResumeAnalysis,
-  getRoadmapProgress,
-  getChatHistorySummary,
-};
+const write = row => console.log(JSON.stringify(row));
 
-// Gemini function declarations — tells AI what tools exist and what params they take
-const toolDeclarations = [
-  {
-    name: 'getUserProfile',
-    description: 'Get the user profile including education, skills, interests, career goal, salary goal, and study hours.',
-    parameters: {
-      type: 'OBJECT',
-      properties: { userId: { type: 'NUMBER', description: 'The user ID' } },
-      required: ['userId'],
-    },
-  },
-  {
-    name: 'getResumeAnalysis',
-    description: 'Get the AI analysis of the user resume including strengths, weaknesses, skill gaps, and recommendations.',
-    parameters: {
-      type: 'OBJECT',
-      properties: { userId: { type: 'NUMBER', description: 'The user ID' } },
-      required: ['userId'],
-    },
-  },
-  {
-    name: 'getRoadmapProgress',
-    description: 'Get the user roadmap progress including completed goals, pending goals, and progress percentage.',
-    parameters: {
-      type: 'OBJECT',
-      properties: { userId: { type: 'NUMBER', description: 'The user ID' } },
-      required: ['userId'],
-    },
-  },
-  {
-    name: 'getChatHistorySummary',
-    description: 'Get a summary of the user recent chat history including common topics and recent questions.',
-    parameters: {
-      type: 'OBJECT',
-      properties: { userId: { type: 'NUMBER', description: 'The user ID' } },
-      required: ['userId'],
-    },
-  },
-];
+// One authenticated operation owns both ends. No shared user identity or public listener.
+async function withTools(userId, names, operation, options = {}) {
+  const scope = require('../src/ai/quota').current();
+  if (scope && scope.userId !== userId) throw new Error('Account mismatch');
+  const { timeoutMs = 10000, log = write, registry = tools } = options;
+  const server = createServer(userId, names, options);
+  const client = new Client({ name: 'roleward-backend', version: '1.0.0' });
+  const [serverSide, clientSide] = InMemoryTransport.createLinkedPair();
+  try {
+    await server.connect(serverSide);
+    await client.connect(clientSide);
+    const { tools: discovered } = await client.listTools();
+    const allowed = new Set(discovered.map(tool => tool.name));
+    const declarations = discovered.map(({ name, description, inputSchema }) => ({
+      name, description, parameters: { type: 'object', properties: inputSchema.properties || {},
+        ...(inputSchema.required ? { required: inputSchema.required } : {}) },
+    }));
 
-async function executeTool(name, args) {
-  const tool = tools[name];
-  if (!tool) throw new Error(`Unknown MCP tool: ${name}`);
-  console.log(`[MCP Executor] Running tool: ${name}`, args);
-  return await tool(args);
+    async function call(name, args = {}) {
+      const start = performance.now();
+      let outcome = 'rejected';
+      try {
+        if (!allowed.has(name)) return { error: 'Tool not allowed' };
+        const input = registry[name].inputSchema.safeParse(args);
+        if (!input.success) return { error: 'Invalid tool arguments' };
+        outcome = 'failed';
+        const result = await client.callTool({ name, arguments: input.data }, { timeout: timeoutMs + 500 });
+        if (result.isError) {
+          if (result.content[0]?.text === 'Tool timed out') outcome = 'timeout';
+          return { error: 'Tool unavailable' };
+        }
+        const valid = registry[name].outputSchema.safeParse(result.structuredContent);
+        if (!valid.success) return { error: 'Invalid tool result' };
+        outcome = 'success';
+        return valid.data;
+      } catch {
+        return { error: 'Tool unavailable' };
+      } finally {
+        log({ event: 'mcp.tool', tool: allowed.has(name) ? name : 'unknown', outcome,
+          durationMs: Math.round(performance.now() - start) });
+      }
+    }
+    return await operation({ declarations, call });
+  } finally {
+    await Promise.allSettled([client.close(), server.close()]);
+  }
 }
 
-module.exports = { toolDeclarations, executeTool };
+function readTools(userId, names) {
+  return withTools(userId, names, ({ call }) => Promise.all(names.map(name => call(name))));
+}
+
+module.exports = { withTools, readTools };

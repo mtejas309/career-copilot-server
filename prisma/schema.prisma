@@ -6,19 +6,43 @@ datasource db {
   provider = "postgresql"
 }
 
-model User {
-  id           Int       @id @default(autoincrement())
-  name         String
-  email        String    @unique
-  passwordHash String    @map("password_hash")
-  role         String    @default("user")
-  createdAt    DateTime  @default(now()) @map("created_at")
+model PrivateFile {
+  key  String @id
+  data Bytes
 
+  @@map("private_files")
+}
+
+model AuthRequestId {
+  requestId  String   @id @map("request_id") @db.Uuid
+  receivedAt DateTime @default(now()) @map("received_at") @db.Timestamptz(3)
+
+  @@index([receivedAt])
+  @@map("auth_request_ids")
+}
+
+model User {
+  id           Int      @id @default(autoincrement())
+  name         String
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  role         String   @default("user")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  aiUsage      AiDailyUsage?
+  sessions     AuthSession[]
   profile      Profile?
   resumes      Resume[]
   roadmaps     Roadmap[]
   chatMessages ChatMessage[]
+  documents    Document[]
+  agentRuns    AgentRun[]
+  applications Application[]
+  studyPlans   StudyPlan[]
+  interviews   InterviewRecord[]
+  matches      ResumeMatch[]
 
+  @@index([createdAt, id])
   @@map("users")
 }
 
@@ -38,6 +62,7 @@ model Profile {
 }
 
 model Resume {
+  fileMeta     Json?    @map("file_meta")
   id           Int      @id @default(autoincrement())
   userId       Int      @map("user_id")
   fileUrl      String?  @map("file_url")
@@ -47,6 +72,7 @@ model Resume {
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  @@index([userId, createdAt, id])
   @@map("resumes")
 }
 
@@ -61,6 +87,7 @@ model Roadmap {
   user  User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   weeks RoadmapWeek[]
 
+  @@index([userId, generatedAt, id])
   @@map("roadmaps")
 }
 
@@ -74,6 +101,7 @@ model RoadmapWeek {
   roadmap Roadmap       @relation(fields: [roadmapId], references: [id], onDelete: Cascade)
   goals   RoadmapGoal[]
 
+  @@index([roadmapId, weekNumber])
   @@map("roadmap_weeks")
 }
 
@@ -86,6 +114,7 @@ model RoadmapGoal {
 
   week RoadmapWeek @relation(fields: [weekId], references: [id], onDelete: Cascade)
 
+  @@index([weekId])
   @@map("roadmap_goals")
 }
 
@@ -98,5 +127,139 @@ model ChatMessage {
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  @@index([userId, createdAt, id])
   @@map("chat_messages")
+}
+
+model Document {
+  fileMeta  Json?           @map("file_meta")
+  id        Int             @id @default(autoincrement())
+  userId    Int             @map("user_id")
+  name      String
+  kind      String
+  digest    String
+  text      String
+  status    String          @default("queued")
+  revision  Int             @default(1)
+  leasedAt  DateTime?       @map("leased_at")
+  createdAt DateTime        @default(now()) @map("created_at")
+  user      User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chunks    DocumentChunk[]
+
+  @@unique([userId, digest])
+  @@index([status, leasedAt, id])
+  @@map("documents")
+}
+
+model DocumentChunk {
+  id         Int      @id @default(autoincrement())
+  documentId Int      @map("document_id")
+  position   Int
+  content    String
+  provider   String
+  model      String
+  embedding  Float[]  @db.Real
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@unique([documentId, position])
+  @@map("document_chunks")
+}
+
+model AgentRun {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @map("user_id")
+  owner     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  request   Json
+  plan      String[]
+  steps     Json
+  status    String
+  attempt   Int      @default(1)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([userId, id])
+  @@map("agent_runs")
+}
+
+model Application {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @map("user_id")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      String
+  company   String
+  url       String?
+  stage     String   @default("Saved")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([userId, id])
+  @@map("applications")
+}
+
+model StudyPlan {
+  id        Int     @id @default(autoincrement())
+  userId    Int     @map("user_id")
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  day       String
+  plan      Json
+  completed Int[]   @default([])
+  reminder  String?
+
+  @@unique([userId, day])
+  @@map("study_plans")
+}
+
+model InterviewRecord {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @map("user_id")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      String
+  score     Int
+  result    Json
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([userId, id])
+  @@map("interview_records")
+}
+
+model ResumeMatch {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @map("user_id")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  report    Json
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([userId, id])
+  @@map("resume_matches")
+}
+
+model FileRemoval {
+  id       Int      @id @default(autoincrement())
+  fileMeta Json     @map("file_meta")
+  retryAt  DateTime @default(now()) @map("retry_at") @db.Timestamptz(3)
+
+  @@index([retryAt])
+  @@map("file_removals")
+}
+
+model AuthSession {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     Int      @map("user_id")
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  generation Int      @default(0)
+  expiresAt  DateTime @db.Timestamptz(3) @map("expires_at")
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("auth_sessions")
+}
+
+model AiDailyUsage {
+  userId Int      @id @map("user_id")
+  user   User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  day    DateTime @db.Date
+  calls  Int
+
+  @@map("ai_daily_usage")
 }
