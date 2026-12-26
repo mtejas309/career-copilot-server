@@ -6,6 +6,13 @@ datasource db {
   provider = "postgresql"
 }
 
+model PrivateFile {
+  key  String @id
+  data Bytes
+
+  @@map("private_files")
+}
+
 model AuthRequestId {
   requestId  String   @id @map("request_id") @db.Uuid
   receivedAt DateTime @default(now()) @map("received_at") @db.Timestamptz(3)

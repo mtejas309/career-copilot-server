@@ -25,7 +25,7 @@ One Node.js / Express application
          +-- Prisma --------------------------> PostgreSQL on Neon
          |                                      accounts, profiles, resume text,
          |                                      analysis, plans, goals, chat, replay IDs
-         +-- Multer and document parsers -----> private R2 or local development storage
+         +-- Multer and document parsers -----> PostgreSQL, private R2 or local development storage
          |
          +-- AI functions and agents -> model router -> configured providers
          |       |
@@ -36,7 +36,7 @@ One Node.js / Express application
 
 This is a **single backend application**. HTTP handlers validate inputs. Services coordinate AI calls and business rules. Repositories own the database queries for the seven route modules. These functions share one Node process. The browser calls the API. Only the backend accesses PostgreSQL and the AI provider credentials. The provider can request a tool, but the application executes it.
 
-The two branches for file storage matter. A PostgreSQL backup includes extracted resume text and analysis. Recovering originals also requires the private bucket or the managed local files. The Phase 8.3 entry below covers migration and recovery.
+PostgreSQL backups include extracted text, analysis and any originals stored in private_files. Originals tagged local or R2 still require their original storage. FILE_STORAGE=postgres selects database storage for new uploads. With the setting blank, production requires R2.
 
 ## Walk through one user's journey
 
@@ -642,6 +642,45 @@ A long conversation delayed the first screen. I measured the request, used the e
 ### Roleward branding (2026-12-26)
 
 The frontend, browser icons and OpenAPI title use Roleward. MCP discovery now reports roleward and its client identifies as roleward-backend. Existing routes, tool names, database records and local workspace paths are unchanged.
+
+### Phase 10.3 — PostgreSQL file storage option (2026-12-26)
+
+To use the existing database without another billing account, deploy migration
+20261226003000_private_files with Prisma migrate deploy, regenerate the client
+and set FILE_STORAGE=postgres on the backend. Run npm run files:check.
+The check creates and deletes one synthetic object. Monitor database usage
+and backup size. Resume and document limits remain 10 and 5 MiB respectively.
+
+src/storage/files.js writes bytes to a separate BYTEA table keyed by a random
+path. Existing metadata controls reads and queued cleanup. Ownership and digest
+checks precede private attachment downloads. Missing or corrupt bytes fail
+closed. Source review confirmed PrivateDownload.tsx accepts binary responses
+on the existing endpoints. No frontend change required.
+
+For existing local originals run npm run files:migrate on the source host with
+the same storage setting. Review the dry run for destination postgres before
+an approved npm run files:migrate -- --apply. Keep source backups. This does
+not copy existing R2 objects. Keep R2 mode if those objects are needed.
+
+59 backend tests passed including mocked R2 checks. Prisma validation passed.
+node scripts/phase10-local.js --storage applied migrations to isolated local
+PostgreSQL and verified write, integrity rejection, ownership denial, binary
+download and repeat deletion through the storage module. Live Neon migration,
+existing file transfer and hosted browser testing remain pending.
+
+### Phase 10.2 — Live Neon storage activation (2026-12-26)
+
+Neon applied only the additive private_files migration. Prisma reported all
+12 migrations current. The ignored backend environment now selects postgres
+on restart. Set FILE_STORAGE=postgres separately on Render. The API and
+frontend download contract described above are unchanged.
+
+All 59 backend tests passed. The live storage module check wrote synthetic
+bytes, rejected a different owner and an incorrect digest, downloaded the
+original and verified removal after repeated deletion. User record fingerprints
+matched before and after. The file migration dry run identified one eligible
+original. No existing file was transferred. Confirm its transfer before
+retiring local storage. Hosted browser verification is pending.
 
 ### Template for each future phase
 

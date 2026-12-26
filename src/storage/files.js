@@ -6,6 +6,8 @@ const { getSignedUrl } = require('@aws-sdk/s3-request-presigner');
 const { HttpError, check } = require('../lib/http');
 
 function configure(env = process.env) {
+  if (env.FILE_STORAGE === 'postgres') return { store: 'postgres' };
+  if (env.FILE_STORAGE) throw new Error('Unsupported FILE_STORAGE');
   const [bucket, accessKeyId, secretAccessKey, account] =
     ['R2_BUCKET','R2_ACCESS_KEY_ID','R2_SECRET_ACCESS_KEY','CLOUDFLARE_ACCOUNT_ID'].map(k => env[k]?.trim());
   if (!bucket && !accessKeyId && !secretAccessKey && env.NODE_ENV !== 'production') return null;
@@ -23,7 +25,7 @@ const unavailable = () => new HttpError(503, 'Private storage unavailable');
 const root = () => path.resolve(process.env.PRIVATE_FILES_DIR || 'uploads/managed');
 const validKey = /^\d+\/(resume|document)\/[a-f0-9-]{36}\.(pdf|txt|docx)$/;
 function validate(meta) {
-  if (!meta || !validKey.test(meta.key) || !['local','r2'].includes(meta.store)) throw unavailable();
+  if (!meta || !validKey.test(meta.key) || !['local','r2','postgres'].includes(meta.store)) throw unavailable();
 }
 function target(meta, config) {
   validate(meta);
@@ -34,7 +36,8 @@ const send = (config, command) => config.client.send(command, { abortSignal: Abo
 
 function metadata(userId, type, name, bytes, config) {
   const key = userId + '/' + type + '/' + randomUUID() + path.extname(name).toLowerCase();
-  const location = config ? { store: 'r2', bucket: config.bucket, account: config.account } : { store: 'local' };
+  const location = config?.store === 'postgres' ? { store: 'postgres' } :
+    config ? { store: 'r2', bucket: config.bucket, account: config.account } : { store: 'local' };
   const meta = { ...location, key, name, size: bytes.length, sha256: digest(bytes) };
   validate(meta);
   return meta;
@@ -42,6 +45,13 @@ function metadata(userId, type, name, bytes, config) {
 
 async function put(meta, bytes, config) {
   validate(meta);
+  if (meta.store === 'postgres') {
+    if (config?.store !== 'postgres') throw unavailable();
+    await require('../lib/prisma').privateFile.create({
+      data: { key: meta.key, data: bytes }, select: { key: true },
+    });
+    return;
+  }
   if (meta.store === 'local') {
     const file = path.join(root(), meta.key);
     await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
@@ -54,7 +64,12 @@ async function put(meta, bytes, config) {
 
 async function read(meta, config) {
   validate(meta);
-  const bytes = meta.store === 'local' ? await fs.readFile(path.join(root(), meta.key)) :
+  let bytes;
+  if (meta.store === 'postgres') {
+    const row = await require('../lib/prisma').privateFile.findUnique({ where: { key: meta.key } });
+    if (!row) throw unavailable();
+    bytes = Buffer.from(row.data);
+  } else bytes = meta.store === 'local' ? await fs.readFile(path.join(root(), meta.key)) :
     Buffer.from(await (await send(config, new GetObjectCommand(target(meta, config)))).Body.transformToByteArray());
   if (digest(bytes) !== meta.sha256) throw unavailable();
   return bytes;
@@ -62,6 +77,9 @@ async function read(meta, config) {
 
 async function remove(meta, config) {
   validate(meta);
+  if (meta.store === 'postgres') {
+    return require('../lib/prisma').privateFile.deleteMany({ where: { key: meta.key } });
+  }
   if (meta.store === 'r2') return send(config, new DeleteObjectCommand(target(meta, config)));
   await fs.unlink(path.join(root(), meta.key)).catch(err => { if (err.code !== 'ENOENT') throw err; });
 }
@@ -69,7 +87,7 @@ async function remove(meta, config) {
 async function download(meta, userId, type, config = configure()) {
   check(meta && meta.key.startsWith(userId + '/' + type + '/'), 404, 'Original file unavailable');
   try {
-    if (meta.store === 'local') return { bytes: await read(meta, config), name: meta.name };
+    if (meta.store !== 'r2') return { bytes: await read(meta, config), name: meta.name };
     const url = await getSignedUrl(config.client, new GetObjectCommand({
       ...target(meta, config), ResponseContentDisposition: 'attachment; filename="' + type + path.extname(meta.key) + '"',
     }), { expiresIn: 60 });

@@ -22,7 +22,7 @@ async function legacy(fileUrl) {
 async function run() {
   const config = files.configure();
   const apply = process.argv.includes('--apply');
-  const counts = { apply, destination: config ? 'r2' : 'local', eligible: 0, migrated: 0, unavailable: 0, failed: 0 };
+  const counts = { apply, destination: config?.store || (config ? 'r2' : 'local'), eligible: 0, migrated: 0, unavailable: 0, failed: 0 };
   for (const type of ['resume', 'document']) {
     let cursor = 0;
     for (;;) {

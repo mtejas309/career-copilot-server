@@ -33,7 +33,10 @@ async function main() {
         await client.query(fs.readFileSync('prisma/migrations/' + dir + '/migration.sql', 'utf8'));
       }
     } finally { await client.end(); }
-    if (process.argv.includes('--journey')) await run(['test/localRag.js', '--agents', '--career', '--browser', '--journey']);
+    if (process.argv.includes('--storage')) {
+      env.FILE_STORAGE = 'postgres';
+      await run(['scripts/check-r2.js']);
+    } else if (process.argv.includes('--journey')) await run(['test/localRag.js', '--agents', '--career', '--browser', '--journey']);
     else await run(['test/performance.local.js', ...process.argv.slice(2)]);
   } finally { await server.close(); }
 }
