@@ -69,8 +69,9 @@ async function execute(step, data, state) {
     jobs: () => 'Choose job search terms from the career assessment and request. Return {"keywords":"...","location":"..."} with strings up to 200 characters. Use Remote if unspecified.',
   };
   const content = instructions[step]() + '\nEvidence and request:\n' + JSON.stringify({
-    request: state.message, memory: state.memory, previous: state.previous,
-    passages: data.searchKnowledgeBase?.matches, profile,
+    request: state.message, memory: step === 'daily' ? undefined : state.memory, previous: state.previous,
+    passages: data.searchKnowledgeBase?.matches,
+    profile: ['resume', 'skills', 'jobs'].includes(step) ? profile : undefined,
   });
   const { text, provider } = await ai.generateGrounded(system, content);
   if (text.length > 32000 || text.includes('\\u0000')) throw new Error('invalid response');

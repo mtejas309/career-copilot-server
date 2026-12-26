@@ -63,8 +63,8 @@ let aiFails = false;
 substitute('../src/lib/ai', {
   async chatReply(_id, messages) {
     if (aiFails) throw new Error('mock provider unavailable');
-    assert.equal(messages.at(-1).content,'hello');
-    return {reply:'hello back',provider:'mock'};
+    assert.equal(messages.at(-1).content,'Explain SQL');
+    return {reply:'Example answer',provider:'mock'};
   }
 });
 function token(userId) { return jwt.sign({userId}, process.env.JWT_SECRET, { algorithm:'HS256' }); }
@@ -104,11 +104,11 @@ test('chat rejects malformed message and provider failure does not persist a tur
     const p='/api/chat/message';
     assert.equal((await request(base,p,{user:1,method:'POST',body:{content:{bad:true}}})).status,400);
     aiFails=true;
-    assert.equal((await request(base,p,{user:1,method:'POST',body:{content:'hello'}})).status,503);
+    assert.equal((await request(base,p,{user:1,method:'POST',body:{content:'Explain SQL'}})).status,503);
     assert.equal(writes,0);
     aiFails=false;
-    const response=await request(base,p,{user:1,method:'POST',body:{content:'hello'}});
-    assert.equal(response.status,200); assert.equal((await response.json()).content,'hello back'); assert.equal(writes,2);
+    const response=await request(base,p,{user:1,method:'POST',body:{content:'Explain SQL'}});
+    assert.equal(response.status,200); assert.equal((await response.json()).content,'Example answer'); assert.equal(writes,2);
   });
 });
 

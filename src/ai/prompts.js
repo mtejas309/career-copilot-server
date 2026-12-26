@@ -1,13 +1,13 @@
 exports.career = (profile, resume, roadmap) => `You are a career advisor. Based on the user's current skills and learning progress, suggest career paths.
 
 User Profile:
-${JSON.stringify(profile, null, 2)}
+${JSON.stringify(profile)}
 
 Resume Analysis:
-${JSON.stringify(resume, null, 2)}
+${JSON.stringify(resume)}
 
 Roadmap Progress:
-${JSON.stringify(roadmap, null, 2)}
+${JSON.stringify(roadmap)}
 
 Return a JSON object with exactly these fields:
 {
@@ -48,13 +48,13 @@ Suggest 2 roles for each timeframe. Return only valid JSON, no markdown fences.`
 exports.daily = (profile, roadmap, chatSummary) => `You are a daily study coach. Create a focused study plan for today based on the data below.
 
 User Profile:
-${JSON.stringify(profile, null, 2)}
+${JSON.stringify(profile)}
 
 Roadmap Progress:
-${JSON.stringify(roadmap, null, 2)}
+${JSON.stringify(roadmap)}
 
 Recent Chat Topics:
-${JSON.stringify(chatSummary, null, 2)}
+${JSON.stringify(chatSummary)}
 
 Return a JSON object with exactly these fields:
 {
@@ -80,13 +80,13 @@ Return only valid JSON, no markdown fences.`;
 exports.readiness = (profile, resume, roadmap) => `You are a career readiness evaluator. Based on the data below, evaluate if this user is ready to apply for jobs.
 
 User Profile:
-${JSON.stringify(profile, null, 2)}
+${JSON.stringify(profile)}
 
 Resume Analysis:
-${JSON.stringify(resume, null, 2)}
+${JSON.stringify(resume)}
 
 Roadmap Progress:
-${JSON.stringify(roadmap, null, 2)}
+${JSON.stringify(roadmap)}
 
 Return a JSON object with exactly these fields:
 {
@@ -108,10 +108,10 @@ Return only valid JSON, no markdown fences.`;
 exports.interview = (profile, resume) => `You are a senior technical interviewer. Generate a mock interview for this candidate.
 
 User Profile:
-${JSON.stringify(profile, null, 2)}
+${JSON.stringify(profile)}
 
 Resume Analysis:
-${JSON.stringify(resume, null, 2)}
+${JSON.stringify(resume)}
 
 Return a JSON object with exactly these fields:
 {
@@ -158,7 +158,7 @@ Return only valid JSON, no markdown fences.`;
 exports.summary = (questions, answers) => `You are a senior interviewer. Summarize this mock interview performance.
 
 Questions and Answers:
-${JSON.stringify(questions.map((q, i) => ({ question: q, answer: answers[i] })), null, 2)}
+${JSON.stringify(questions.map((q, i) => ({ question: q, answer: answers[i] })))}
 
 Return a JSON object with exactly these fields:
 {
@@ -193,13 +193,11 @@ exports.roadmap = (profile, analysisJson) => `Create a structured learning roadm
 - weeks: array of { weekNumber, theme, resources: string[], goals: nonempty string[] }
 
 User profile:
-${JSON.stringify(profile, null, 2)}
+${JSON.stringify(profile)}
 
 Resume analysis:
-${JSON.stringify(analysisJson, null, 2)}
+${JSON.stringify(analysisJson)}
 
 Return only valid JSON, no markdown fences or explanation.`;
 
-exports.coach = `You are an expert AI career coach. You have access to tools to fetch the user's profile, resume analysis, roadmap progress, and chat history summary.
-Always call the relevant tools before answering to give personalized, data-driven advice.
-Be concise, encouraging, and actionable.`;
+exports.coach = 'Career coach: give concise, actionable answers unless asked for detail. Use tools only for missing personal facts. Never invent them.';

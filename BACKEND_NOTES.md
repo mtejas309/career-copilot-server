@@ -78,7 +78,7 @@ Suppose the first goal is "Build an Express endpoint." Checking it sends `PATCH 
 
 This is the best feature to explain how the application connects AI to real user data.
 
-1. The [chat handler](src/routes/chat.js) validates the message. The [chat service](src/services/chat.js) loads up to 19 prior messages for this user. The new question brings the initial conversation window to 20 messages.
+1. The [chat handler](src/routes/chat.js) validates the message. The [chat service](src/services/chat.js) normally loads four prior messages for this user. English recall cues such as "earlier" or "recap" allow up to 19. The router adds the full new question and drops older messages as needed for its character budget.
 2. The [model router](src/lib/modelRouter.js) sends the conversation and available tool descriptions to a configured provider. The model can request a progress lookup.
 3. The server supplies the authenticated user ID when calling the [tool executor](mcp/executor.js). The [progress tool](mcp/tools/getRoadmapProgress.js) reads the latest plan and computes progress. If three of eight goals are complete, it reports 38% after rounding and identifies the first week with unfinished goals.
 4. The model can use those pending goals to suggest a study session. The application calculates the percentage. The model writes the advice.
@@ -502,7 +502,7 @@ The local-only database did not contain the original account. Applied only the r
 
 **How would you load a long conversation?** GET /api/chat/history?page=2&limit=25 uses the authenticated owner and returns rows 26 through 50. Both chat and admin user lists retain full arrays when no pagination is requested. Limits are 1 to 100 with an offset cap of 100000. Ordering by time then ID prevents tied timestamps from changing the order. Offset pages can still shift under concurrent writes.
 
-**Why this index?** The coach needs the newest 19 messages for one user. A B-tree on user ID, time and ID lets PostgreSQL scan that user's range backward and stop early. In one local EXPLAIN ANALYZE exercise on 100000 temporary synthetic rows with 100 users, execution went from 5.218 ms (scan and sort) to 0.055 ms (backward index-only scan). The exercise selected three indexed columns. Full message reads and hosted latency will differ.
+**Why this index?** The coach needs up to the newest 19 messages for one user. A B-tree on user ID, time and ID lets PostgreSQL scan that user's range backward and stop early. In one local EXPLAIN ANALYZE exercise on 100000 temporary synthetic rows with 100 users, execution went from 5.218 ms (scan and sort) to 0.055 ms (backward index-only scan). The exercise selected three indexed columns. Full message reads and hosted latency will differ.
 
 - [Migration](prisma/migrations/20261224010000_read_indexes/migration.sql) adds six indexes supporting user ordering, per-user chat, resumes, plans and parent-child joins. Added indexes consume space and increase write cost. Local PostgreSQL and Neon both have all four migrations. Schedule ordinary index builds during low traffic because writes can wait.
 - Kept unique email, one profile per user and unique replay ID. Repeated messages and separate roadmap generations are legitimate. Existing nested roadmap writes and paired chat transactions protect related rows. Ownership follows each parent relation. Cascades remove dependent records on deletion, so no new delete behavior was introduced. Admin counts and nested Prisma includes avoid per-row application queries.
@@ -593,6 +593,14 @@ The original upload and the search index have different jobs. The user needs the
 - The private_files and cleanup_time migrations add file_meta and a time-zone-aware file_removals queue. Both ran locally and on Neon. One legacy resume was copied to managed local storage with checksum verification. A second dry run found zero remaining local imports. The legacy source remains an independent backup outside app deletion. Text alone cannot recover lost originals.
 - Automated checks passed with 49 backend tests including simulated R2 operations and SDK signing. Frontend checks passed with 22 unit, 9 UI and 10 browser tests plus build. The local Chrome, Express and PostgreSQL journey exercised synthetic uploads, exact downloads, owner isolation, replacement and physical cleanup with fixture AI. Live R2 remains unverified.
 - Before deployment configure CLOUDFLARE_ACCOUNT_ID, R2_BUCKET, R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY for a private bucket. Run npm run files:check, then npm run files:migrate on the machine holding the files. Confirm the destination is r2 before npm run files:migrate -- --apply. Verify downloads, expiry and deletion with a disposable file. Production requires R2. Partial configuration fails closed. Keep the local worker running until superseded local copies are cleaned up.
+
+### Phase 8 follow-up - Smaller AI prompts (2026-12-26)
+
+A short question previously carried up to 19 past messages and encouraged a tool call. The chat service now normally sends the latest two turns. The database retains the full history. In src/lib/ai.js a bare opening greeting receives a local answer. Short definition questions can omit MCP declarations. Other questions keep tool access with instructions to fetch only missing personal facts. English heuristics can miss implicit references. Ask explicitly about an earlier conversation to widen the window.
+
+The prompt templates serialize compact JSON. Agent workflows omit profile or memory already present in the same prompt. Document answers skip identical passages from the same document and map citations back to the selected rows. No schema or endpoint changes. Reviewed frontend useChat.js and retrieval.js. The existing message and source handling remain compatible.
+
+All 52 backend tests passed, including mocked transport checks for greetings, tool selection, recall and citation mapping. Real local PostgreSQL tests on a temporary migrated database passed for agent workflows, RAG and private files using simulated AI. The configured local database port was unavailable. Existing databases and environment files were left unchanged. No live provider measurements. Token counts depend on model and input. For manual verification compare an opening greeting, a definition and a personal roadmap question using aggregate provider usage logs without logging content.
 
 ### Template for each future phase
 
