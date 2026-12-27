@@ -119,6 +119,30 @@ test('HTTP key contract, CORS, size and shared auth rate limits', async t => {
   assert.equal((await post('signup', '{}')).status, 429);
 });
 
+test('Render production web service recognizes HTTPS and credentialed preflight', async t => {
+  const { settings } = require('../src/config');
+  const origin = 'https://example.vercel.app';
+  const vars = { NODE_ENV: 'production', RENDER: 'true', RENDER_SERVICE_TYPE: 'web', CORS_ORIGINS: origin };
+  const config = settings(vars);
+  assert.equal(config.proxy, 1);
+  assert.equal(settings(vars, true).proxy, undefined);
+  assert.equal(settings({ ...vars, RENDER_SERVICE_TYPE: 'worker' }).proxy, undefined);
+  assert.equal(settings({ ...vars, TRUSTED_PROXY_IP: '192.0.2.1' }).proxy, '192.0.2.1');
+  const server = createApp({ config, encryption: authEnvelope(env) }).listen(0, '127.0.0.1');
+  await require('node:events').once(server, 'listening');
+  t.after(() => server.close());
+  const base = 'http://127.0.0.1:' + server.address().port + '/api/auth/';
+  const headers = { Origin: origin, 'X-Forwarded-Proto': 'https' };
+  assert.equal((await fetch(base + 'public-key', { headers })).status, 200);
+  assert.equal((await fetch(base + 'public-key', { headers: { 'X-Forwarded-Proto': 'http' } })).status, 403);
+  const response = await fetch(base + 'login', { method: 'OPTIONS', headers: {
+    ...headers, 'Access-Control-Request-Method': 'POST',
+  } });
+  assert.equal(response.status, 204);
+  assert.equal(response.headers.get('access-control-allow-origin'), origin);
+  assert.equal(response.headers.get('access-control-allow-credentials'), 'true');
+});
+
 test('production auth accepts forwarded HTTPS only from the configured proxy', async t => {
   const saved = { NODE_ENV: process.env.NODE_ENV, TRUSTED_PROXY_IP: process.env.TRUSTED_PROXY_IP };
   t.after(() => {

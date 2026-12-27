@@ -381,7 +381,8 @@ Idle systems retain expired IDs until more requests arrive. No credentials
 are saved in this table.
 
 **Production** - Terminate TLS at a trusted reverse proxy and enforce HTTPS
-for the whole site there. Set `TRUSTED_PROXY_IP` to its exact IP, restrict
+for the whole site there. Production Render web services trust one immediate
+hop by default. An explicit `TRUSTED_PROXY_IP` takes precedence. Restrict
 direct access and overwrite forwarded headers. Production auth routes reject
 insecure requests. Configure `CORS_ORIGINS` for the deployed frontend.
 
@@ -681,6 +682,20 @@ original and verified removal after repeated deletion. User record fingerprints
 matched before and after. The file migration dry run identified one eligible
 original. No existing file was transferred. Confirm its transfer before
 retiring local storage. Hosted browser verification is pending.
+
+### Render HTTPS handling — 2026-12-27
+
+Render forwards HTTPS to Express over HTTP. src/config.js recognizes the
+production web service using RENDER and RENDER_SERVICE_TYPE outside local
+mode. Express can then read the forwarded protocol for the auth HTTPS check.
+This assumes the edge controls forwarded headers and untrusted clients cannot
+reach the listener directly. Other deployments retain explicit proxy setup.
+No endpoint, frontend or schema changes.
+
+60 backend tests passed. test/envelope.test.js uses real loopback HTTP with
+simulated proxy headers for public key retrieval, HTTP rejection and login
+preflight. Verify public key retrieval, client IP rate limits, login and
+cookie refresh from the deployed frontend after rollout.
 
 ### Template for each future phase
 

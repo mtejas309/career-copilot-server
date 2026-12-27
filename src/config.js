@@ -13,7 +13,9 @@ function settings(env = process.env, local = false) {
   if (env.BIND_LOOPBACK !== undefined && !['true','false'].includes(env.BIND_LOOPBACK)) {
     throw new Error('Invalid BIND_LOOPBACK');
   }
-  return { production, proxy, origins: origins.join(','), port: Number(raw),
+  // Render terminates TLS at its edge. Trust only the immediate hop.
+  const renderWeb = production && !local && env.RENDER === 'true' && env.RENDER_SERVICE_TYPE === 'web';
+  return { production, proxy: proxy || (renderWeb ? 1 : undefined), origins: origins.join(','), port: Number(raw),
     host: local || env.BIND_LOOPBACK === 'true' ? '127.0.0.1' : undefined };
 }
 
